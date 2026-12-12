@@ -12,8 +12,6 @@ const kindZH={COMPONENT:'部件',FAULT_MODE:'故障',FAILURE_MECHANISM:'机理',
 const roleRights={viewer:['viewer'],operator:['viewer','operator'],reviewer:['viewer','reviewer'],admin:['viewer','operator','reviewer','admin']};
 const S={overview:null,demos:null,selectedEvent:null,token:'',identity:null,expert:null,engine:null,jobId:'',report:null,reportTab:'conclusion',graph:null,graphCode:'',files:{diagnosis_results:[],log_reports:[],references:[]},preflight:null,preflightId:'',busy:false,authMode:'local',knowledgeTab:'graph',graphEdgeId:'',accountInit:false,autoTimer:null,uploadRevision:0,openRequest:0,commandRequest:0,analysisEngines:[],analysisEngineId:'rules',analysisEngineLoaded:false};
 let toastTimeout;
-let welcomeMarkup='';
-function resetConversation(){const host=$('#conversation');if(host)host.innerHTML=welcomeMarkup;}
 function toast(message){const e=$('#toast');e.textContent=String(message);e.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>e.classList.remove('show'),3000)}
 async function api(path,init={}){
   const headers=new Headers(init.headers||{});
@@ -21,23 +19,37 @@ async function api(path,init={}){
   if(init.expertWrite && S.expert?.csrf)headers.set('x-material-csrf',S.expert.csrf);
   const options={...init,headers,credentials:'same-origin'};delete options.expertWrite;
   const response=await fetch(path,options);
+  if(response.status===204)return null;
   let data;const mime=response.headers.get('content-type')||'';
   try{data=mime.includes('json')?await response.json():await response.text()}catch{data=null}
-  if(!response.ok){const detail=data?.detail?.message||data?.detail||data?.error?.message||response.statusText;throw new Error(typeof detail==='string'?detail:JSON.stringify(detail))}
+  if(!response.ok){const detail=data?.detail?.message||data?.detail||data?.error?.message||response.statusText;throw Object.assign(new Error(typeof detail==='string'?detail:JSON.stringify(detail)),{status:response.status})}
   return data;
 }
 function can(level){return (S.identity?.roles||[]).some(r=>(roleRights[r]||[]).includes(level))}
 function useView(view){
-  const min={'upload':'operator','review':'reviewer','graph-build':'reviewer','knowledge-review':'reviewer','settings':'admin','users':'admin'}[view];
+  const target=document.getElementById('screen-'+view);
+  if(!target?.classList.contains('screen'))return;
+  if(Object.hasOwn(workPanels,view)&&!workEnabled(view)){useView('command');return}
+  const min=workEnabled(view)?'operator':{'review':'reviewer','graph-build':'reviewer','knowledge-review':'reviewer','settings':'admin','users':'admin'}[view];
   if(min&&!can(min)){toast('当前身份无权访问该页面');return}
-  if(!$('#screen-'+view))return;
+  if(view!=='upload'&&!S.busy){
+    ++engineRequest;
+    if(preflightController||S.autoTimer){
+      S.uploadRevision++;
+      clearPreflight();
+      setAnalysisProcess('','预检已暂停','返回材料分析后重新预检');
+      S.resumePreflight=true;
+    }
+  }
+  syncMode(view);
   $$('.screen').forEach(el=>el.classList.toggle('active',el.id==='screen-'+view));
   $$('.nav-link').forEach(el=>el.classList.toggle('active',el.dataset.route===view));
-  const labels={command:'事件中心',workbench:'事件研判',assistant:'证据问答',upload:'新建分析',report:'决策报告',history:'任务档案',graph:'知识图谱',review:'待复核事项','graph-build':'文献建图','knowledge-review':'知识审核',settings:'模型与引擎',users:'人员与访问'};
+  const labels={tools:'工具调用',plugins:'插件算法',live:'实时仿真诊断',command:'事件中心',workbench:'事件研判',assistant:'证据问答',upload:'新建分析',report:'决策报告',history:'任务档案',graph:'知识图谱',review:'待复核事项','graph-build':'文献建图','knowledge-review':'知识审核',settings:'模型与引擎',users:'人员与访问'};
   $('#page-label').textContent=labels[view]||'智能工作台';
   history.replaceState(null,'','#'+view);
-  $('#sidebar').classList.remove('mobile-open');
+  setMobileNavigation(false);
   window.scrollTo(0,0);
+  if(view==='assistant')renderChat();
   if(view==='command')loadCommand();if(view==='workbench')renderWorkbench();if(view==='upload'){loadDemoCards();loadAnalysisEngines()}if(view==='history')loadHistory();if(view==='graph')loadGraph();if(view==='report')renderReport();
   if(view==='review')loadExpert();if(view==='knowledge-review')loadKnowledgeReview();if(view==='settings')loadSettings();if(view==='users')loadUsers();
   document.title=`${labels[view]} · AstroGraph`;
@@ -51,13 +63,13 @@ function applyTheme(value){
 function applySize(value){const size=['compact','standard','large'].includes(value)?value:'standard';document.body.dataset.size=size;$('#font-select').value=size;try{localStorage.setItem('astrograph-mission-size-v1',size)}catch{}}
 function roleLabel(){if(!S.identity)return '需要登录';const mode=S.identity.mode;if(mode==='local'||mode==='disabled')return '本机管理员';if(can('admin'))return '平台管理员';if(can('reviewer')&&!can('admin'))return '领域审核专家';if(can('operator'))return '分析人员';return '只读用户'}
 function renderIdentity(){
-  const yes=!!S.identity;$('#side-status').textContent=yes?'查看平台服务状态':'需要登录';$('#connection-light').classList.toggle('connected',yes);
+  const yes=!!S.identity;$('#side-status').textContent=yes?'已连接工作台':'需要登录';$('#connection-light').classList.toggle('connected',yes);
   $('#identity-label').textContent=roleLabel();$('#identity-avatar').textContent=can('admin')?'管':can('operator')?'析':can('viewer')?'访':'?';
   $('#identity-info').textContent=yes?`当前身份：${roleLabel()} · ${S.identity.subject||'当前会话'}`:'请登录平台';
   $('#token-login-area').hidden=!!yes||S.authMode==='accounts';$('#identity-logout').hidden=!S.token;
   $$('[data-min-role]').forEach(el=>el.hidden=!can(el.dataset.minRole)||(el.dataset.accountOnly==='true'&&S.authMode!=='accounts'));
-  const more=$('#nav-secondary');if(more&&!can('viewer'))more.open=false;
-  const allowed=['command','workbench','assistant','report','history','graph',...(can('operator')?['upload']:[]),...(can('reviewer')?['review','graph-build','knowledge-review']:[]),...(can('admin')?['settings',...(S.authMode==='accounts'?['users']:[])]:[])];
+  $('#task-search').disabled=!can('viewer');
+  const allowed=['command','workbench','assistant','report','history','graph',...(can('operator')?['upload','tools','plugins','live']:[]),...(can('reviewer')?['review','graph-build','knowledge-review']:[]),...(can('admin')?['settings',...(S.authMode==='accounts'?['users']:[])]:[])];
   const active=$$('.screen').find(x=>x.classList.contains('active'))?.id?.replace('screen-','');
   if(active&&!allowed.includes(active))useView('command');
   if(!yes&&S.token)toast('访问令牌无效或权限不足');
@@ -67,13 +79,15 @@ function clearPrivateWorkspace(){
   S.openRequest++; // Invalidates any older asynchronous report response across accounts.
   const citation=$('#evidence-detail');if(citation?.open)citation.close();
   S.commandRequest++; // Prevents stale event queues crossing account sessions.
-  S.jobId=''; S.report=null; S.overview=null;S.selectedEvent=null; S.expert=null; S.engine=null; S.preflight=null; S.preflightId='';S.analysisEngines=[];S.analysisEngineId='rules';S.analysisEngineLoaded=false;
-  const extra=$('#nav-secondary');if(extra)extra.open=false;
+  S.jobId=''; S.report=null;S.snapshot=null; S.overview=null;S.selectedEvent=null; S.expert=null; S.engine=null; S.preflight=null; S.preflightId='';S.analysisEngines=[];S.analysisEngineId='rules';S.analysisEngineLoaded=false;
+  clearTaskLists();releasePanel();
+  delete $('#tools-host').dataset.selectedTool;
+  $('#workbench-job').textContent='未选择事件';
+  $('#workbench-context').replaceChildren();
+  $('#command-filter').value='attention';
   S.files={diagnosis_results:[],log_reports:[],references:[]};S.uploadRevision++;clearTimeout(S.autoTimer);
   try{localStorage.removeItem('astrograph-mission-job-id')}catch{}
   resetConversation();
-  const textarea=$('#chat-text');if(textarea)textarea.value='';
-  const input=$('#mission-task');if(input)input.value='分析故障原因、相关证据、处置措施和待核查项目';
   for(const id of ['mission-diagnosis','mission-logs','mission-references','expert-credential','llm-key']){
     const node=$('#'+id);if(node)node.value='';
   }
@@ -87,7 +101,7 @@ function clearPrivateWorkspace(){
   for(const id of ['metric-attention','metric-running','metric-done','metric-failed']){const node=$('#'+id);if(node)node.textContent='—'}
   const action=$('#command-action-content');if(action)action.textContent='请先选择事件';
   const next=$('#command-next-content');if(next)next.textContent='请先选择事件';
-  renderFileSummary();renderReport();
+  resetAnalysisInputs();renderReport();
 }
 async function refreshIdentity(){
   const previous=S.identity?.subject;
@@ -185,19 +199,89 @@ function renderAnalysisEngines(){
   host.innerHTML=S.analysisEngines.map(item=>`<button type="button" class="analysis-engine-option" role="option" data-analysis-engine="${html(item.engine_id)}" aria-selected="${item.engine_id===S.analysisEngineId?'true':'false'}" ${item.available?'':'disabled'}><span class="engine-kind-mark">${item.kind==='llm'?'AI':'R'}</span><span><strong>${html(item.name||item.model||'分析引擎')}</strong><small>${html(item.description||'')}</small></span><span class="engine-selected-mark">${item.engine_id===S.analysisEngineId?'已选':''}</span></button>`).join('')||'<div class="engine-menu-state">当前没有可用处理引擎</div>';
   $$('[data-analysis-engine]').forEach(button=>button.onclick=()=>selectAnalysisEngine(button.dataset.analysisEngine));
 }
+let engineRequest = 0;
+let preflightController = null;
+const materialLabels = {diagnosis_results:'诊断结果',log_reports:'运行日志',references:'参考资料'};
+const materialRoles = Object.keys(materialLabels);
+
+function closeEngineMenu(){
+  $('#analysis-engine-menu').hidden=true;
+  $('#analysis-engine-toggle').setAttribute('aria-expanded','false');
+}
 function selectAnalysisEngine(engineId){
-  const engine=S.analysisEngines.find(x=>x.engine_id===engineId&&x.available);if(!engine)return;
-  S.analysisEngineLoaded=true;if(S.analysisEngineId!==engineId){S.analysisEngineId=engineId;S.uploadRevision++;S.preflight=null;S.preflightId='';$('#mission-start').disabled=true;$('#preflight-results').textContent='';setUploadMessage(`已选择“${engine.name}”，需要重新检查材料。`);schedulePreflight()}
-  renderAnalysisEngines();$('#analysis-engine-menu').hidden=true;$('#analysis-engine-toggle').setAttribute('aria-expanded','false');
+  const engine=S.analysisEngines.find(x=>x.engine_id===engineId&&x.available);
+  if(!engine||S.busy)return;
+  if(S.analysisEngineId!==engineId){
+    S.analysisEngineId=engineId;
+    S.uploadRevision++;
+    refreshAnalysisDraft();
+  }
+  renderAnalysisEngines();
+  closeEngineMenu();
+  $('#analysis-engine-toggle').focus();
 }
 async function loadAnalysisEngines(){
-  const host=$('#analysis-engine-options');if(host)host.innerHTML='<div class="engine-menu-state">正在读取可用引擎…</div>';
-  try{const data=await api('/v1/platform/analysis-engines');S.analysisEngines=(data.engines||[]).filter(x=>x.available!==false);const current=S.analysisEngineLoaded&&S.analysisEngines.some(x=>x.engine_id===S.analysisEngineId)?S.analysisEngineId:data.default_engine_id;S.analysisEngineId=current||'rules';S.analysisEngineLoaded=true;renderAnalysisEngines()}
-  catch(error){S.analysisEngines=[{engine_id:'rules',kind:'rules',name:'规则引擎',description:'大模型配置不可用时的可靠兜底',available:true}];S.analysisEngineId='rules';renderAnalysisEngines();if(host)host.title=error.message}
+  if(S.busy)return;
+  const request=++engineRequest;
+  const host=$('#analysis-engine-options');
+  host.innerHTML='<div class="engine-menu-state">正在读取可用引擎…</div>';
+  const previous=S.analysisEngineId;
+  const initial=!S.analysisEngineLoaded;
+  try{
+    const data=await api('/v1/platform/analysis-engines');
+    if(request!==engineRequest||S.busy)return;
+    S.analysisEngines=(data.engines||[]).filter(x=>x.available);
+    if(!S.analysisEngineLoaded||!S.analysisEngines.some(x=>x.engine_id===previous)){
+      S.analysisEngineId=data.default_engine_id||'rules';
+    }
+  }catch{
+    if(request!==engineRequest||S.busy)return;
+    S.analysisEngines=[{engine_id:'rules',kind:'rules',name:'规则引擎',description:'模型列表暂不可用，仅使用确定性证据规则',available:true}];
+    S.analysisEngineId='rules';
+    toast('未能读取模型列表，当前仅可使用规则引擎');
+  }
+  S.analysisEngineLoaded=true;
+  renderAnalysisEngines();
+  if(previous!==S.analysisEngineId||initial||S.resumePreflight){
+    S.resumePreflight=false;
+    S.uploadRevision++;
+    refreshAnalysisDraft();
+  }
 }
 function getRoleFiles(role){return S.files[role]||[]}
-function schedulePreflight(){clearTimeout(S.autoTimer);const keys=['diagnosis_results','log_reports','references'];
-  if(keys.every(k=>getRoleFiles(k).length)&&can('operator')){setUploadMessage('材料已齐，正在准备检查…');setAnalysisProcess('working','正在检查材料','确认文件能否支持本次分析');S.autoTimer=setTimeout(()=>preflight(),650)}
+function clearPreflight(){
+  clearTimeout(S.autoTimer);S.autoTimer=null;
+  preflightController?.abort();
+  preflightController=null;
+  S.preflight=null;
+  S.preflightId='';$('#mission-start').disabled=true;
+  $('#mission-preflight').disabled=false;
+  $('#preflight-results').replaceChildren();
+}
+function resetAnalysisInputs(){
+  engineRequest++;S.resumePreflight=false;
+  clearPreflight();
+  closeEngineMenu();
+  renderAnalysisEngines();
+  $('#mission-task').value=$('#mission-task').defaultValue;
+  $('#mission-progress').hidden=true;
+  $('#analysis-thinking-body').hidden=true;
+  $('#analysis-thinking-toggle').setAttribute('aria-expanded','false');
+  setAnalysisLocked(false);
+  renderFileSummary();
+}
+function refreshAnalysisDraft(){
+  const expired=!!(S.preflightId||preflightController);
+  clearPreflight();
+  renderFileSummary();
+  if(!materialRoles.every(role=>getRoleFiles(role).length)||!can('operator'))return;
+  if(!S.analysisEngineLoaded){
+    setAnalysisProcess('working','读取处理引擎','获取可用引擎后自动预检');
+    return;
+  }
+  setUploadMessage('将使用当前问题、材料和处理引擎重新检查。');
+  setAnalysisProcess('working',expired?'上次预检已失效':'材料已齐','即将自动预检');
+  S.autoTimer=setTimeout(preflight,650);
 }
 function setAnalysisProcess(mode,title,summary){
   const box=$('#analysis-process');if(!box)return;
@@ -206,25 +290,107 @@ function setAnalysisProcess(mode,title,summary){
   if(mode==='working'||mode==='error'){$('#analysis-thinking-body').hidden=false;$('#analysis-thinking-toggle').setAttribute('aria-expanded','true')}
 }
 function renderAttachmentTray(){
-  const tray=$('#attachment-tray');if(!tray)return;
-  const labels={diagnosis_results:'诊断',log_reports:'日志',references:'资料'};
-  const items=[];for(const role of ['diagnosis_results','log_reports','references'])for(const file of getRoleFiles(role))items.push(`<span class="attachment-chip"><b>${labels[role]}</b><span title="${html(file.name)}">${html(file.name)}</span></span>`);
-  tray.innerHTML=items.join('')||'<span class="attachment-empty">尚未添加材料</span>';
+  const chips=[];
+  for(const role of materialRoles){
+    const files=getRoleFiles(role);
+    const target=$(`[data-upload-role="${role}"]`);
+    target.classList.toggle('has-files',files.length>0);
+    target.querySelector('b').textContent=files.length?`${files.length} 份`:'＋';
+    files.forEach((file,index)=>{
+      chips.push(`<span class="attachment-chip"><b>${materialLabels[role]}</b>
+        <span title="${html(file.name)}">${html(file.name)}</span>
+        <button type="button" data-remove-role="${role}" data-index="${index}"
+          aria-label="移除${materialLabels[role]} ${html(file.name)}">×</button></span>`);
+    });
+  }
+  $('#attachment-tray').innerHTML=chips.join('');
 }
-function setFiles(role,files){S.uploadRevision++;S.files[role]=Array.from(files);S.preflight=null;S.preflightId='';$('#preflight-results').textContent='';$('#mission-start').disabled=true;$('#analysis-attach-menu').hidden=true;$('#analysis-attach-toggle').setAttribute('aria-expanded','false');renderFileSummary();schedulePreflight()}
-function renderFileSummary(){const keys=['diagnosis_results','log_reports','references'];const targetIds={diagnosis_results:'diagnosis-summary',log_reports:'logs-summary',references:'references-summary'};for(const [k,target] of Object.entries(targetIds))$('#'+target).textContent=getRoleFiles(k).map(f=>f.name).join('、')||'尚未选择';$('#upload-file-count').textContent=Object.values(S.files).reduce((s,a)=>s+a.length,0);
+function setFiles(role,files){
+  if(S.busy)return;
+  S.uploadRevision++;S.files[role]=files;
+  refreshAnalysisDraft();
+}
+function bindAnalysisInputs(){
+  const task=$('#mission-task');
+  const templates={
+    cause:task.defaultValue,
+    timeline:'请按时间对齐遥测变化、告警和操作日志，说明各异常的先后关系，并标明时间无法对齐的部分。',
+    conflict:'请逐项核对诊断结果与日志、参考资料，列出支持和矛盾的证据，标注原文出处，并说明哪些判断尚无法确认。',
+    gaps:'请区分现有证据能够支持的结论和待验证的假设，按优先级列出还需补充的遥测参数、时间范围和参考资料。'
+  };
+  for(const button of $$('[data-task-template]')){
+    const prompt=templates[button.dataset.taskTemplate];
+    button.title=prompt;
+    button.onclick=()=>{
+      const current=task.value;
+      // Only replace an untouched template. Never truncate or overwrite an edited question.
+      const text=Object.values(templates).includes(current)||!current.trim()?prompt:
+        current.split('\n').includes(prompt)?current:current+'\n'+prompt;
+      if(text.length>task.maxLength)return toast('加入模板将超过问题长度限制，请先缩短问题。');
+      if(text!==current){
+        task.value=text;
+        task.dispatchEvent(new Event('input'));
+      }
+      task.focus();
+    };
+  }
+  for(const target of $$('[data-upload-role]')){
+    const role=target.dataset.uploadRole;
+    const picker=document.getElementById(target.getAttribute('aria-controls'));
+    const append=files=>{
+      if(files?.length)setFiles(role,[...getRoleFiles(role),...files]);
+    };
+    picker.onchange=()=>{append(picker.files);picker.value=''};
+    target.onclick=()=>picker.click();
+    target.ondragover=event=>{
+      event.preventDefault();
+      target.classList.add('is-dragging');
+    };
+    target.ondragleave=event=>{
+      if(!target.contains(event.relatedTarget))target.classList.remove('is-dragging');
+    };
+    target.ondrop=event=>{
+      event.preventDefault();
+      target.classList.remove('is-dragging');
+      append(event.dataTransfer.files);
+    };
+  }
+  $('#attachment-tray').onclick=event=>{
+    const button=event.target.closest('[data-remove-role]');
+    if(!button)return;
+    const role=button.dataset.removeRole;
+    setFiles(role,getRoleFiles(role).filter((_,i)=>i!==Number(button.dataset.index)));
+    $(`[data-upload-role="${role}"]`).focus();
+  };
+  for(const id of ['mission-task','mission-scope'])$('#'+id).addEventListener('input',()=>{
+    if(S.busy)return;
+    S.uploadRevision++;
+    refreshAnalysisDraft();
+  });
+  renderFileSummary();
+}
+function renderFileSummary(){
+  const targetIds={diagnosis_results:'diagnosis-summary',log_reports:'logs-summary',references:'references-summary'};
+  for(const [role,target] of Object.entries(targetIds)){
+    $('#'+target).textContent=getRoleFiles(role).map(file=>file.name).join('、')||'尚未选择';
+  }
+  $('#upload-file-count').textContent=fileList().length;
   renderAttachmentTray();
-  const complete=keys.every(k=>getRoleFiles(k).length);
-  const step1=$('[data-upload-step="1"]'),step2=$('[data-upload-step="2"]'),step3=$('[data-upload-step="3"]');
-  [step1,step2,step3].forEach(x=>x?.classList.remove('active','done'));
-  if(complete){step1?.classList.add('done');step2?.classList.add(S.preflight?.can_start?'done':'active');if(S.preflight?.can_start)step3?.classList.add('active')}
-  else step1?.classList.add('active');
-  if(!complete){const labels={diagnosis_results:'诊断结果',log_reports:'运行日志',references:'参考资料'};
-    const missing=keys.filter(k=>!getRoleFiles(k).length).map(k=>labels[k]);$('#upload-state').textContent='还需添加：'+missing.join('、');setAnalysisProcess('','等待材料',`还差 ${missing.join('、')}`);}
+  const missing=materialRoles.filter(role=>!getRoleFiles(role).length).map(role=>materialLabels[role]);
+  const step=missing.length?1:S.preflight?.can_start?3:2;
+  for(const item of $$('[data-upload-step]')){
+    item.classList.toggle('active',Number(item.dataset.uploadStep)===step);
+    item.classList.toggle('done',Number(item.dataset.uploadStep)<step);
+  }
+  if(missing.length){
+    const note='还需添加'+missing.join('、');
+    setUploadMessage(note);
+    setAnalysisProcess('','等待材料',note);
+  }
 }
 async function fetchDemos(){
   if(S.demos)return S.demos;
-  const obj=await api('/platform/mission/assets/mission_demo_cases.json');
+  const obj=await api(document.body.dataset.static?'./mission_demo_cases.json':'/platform/mission/assets/mission_demo_cases.json');
   S.demos=obj.cases||[];return S.demos;
 }
 async function loadDemoCards(){
@@ -235,15 +401,34 @@ async function loadDemoCards(){
   }catch(e){el.innerHTML=`<button type="button" class="btn" id="demo-cards-retry">案例加载失败，点击重试</button>`;$('#demo-cards-retry').onclick=loadDemoCards;}
 }
 async function loadDemos(){try{const demos=await fetchDemos();$('#demo-list').innerHTML=demos.map(c=>`<button type="button" class="history-item" data-demo-case="${html(c.id)}"><strong>${html(c.id)} · ${html(c.title)}</strong><span>选择案例</span></button>`).join('');$$('[data-demo-case]').forEach(b=>b.onclick=()=>selectDemo(demos.find(c=>c.id===b.dataset.demoCase)))}catch(e){$('#demo-list').textContent='无法加载演示材料：'+e.message}}
-function selectDemo(c){if(!c)return;S.uploadRevision++;const prompts={TC01:'反作用轮最近出现电流升高、绕组温度上升，但控制指令没有明显变化。请结合这些材料判断最值得排查的原因，告诉我现有证据够不够，以及下一步应该先检查什么。',TC02:'电池在负载升高时出现明显压降，卸载后又恢复。请判断是否可能与电池内阻增大有关，并说明还需要排除哪些情况。',TC04:'推进系统出现了一个资料库里没有的故障提示。请判断现有日志和资料能支持到什么程度，不要在证据不足时给出确定结论。',TC06:'姿态与通信分系统在接近的时间段都出现异常。请分别分析两个现象，并判断现有材料能否证明它们之间存在因果关系。'};const roles=['diagnosis_results','log_reports','references'];for(const role of roles){S.files[role]=(c.files?.[role]||[]).map(f=>new File([f.content],f.name,{type:'text/plain'}))}$('#mission-task').value=prompts[c.id]||$('#mission-task').value;$('#mission-scope').value=c.equipment_scope||'';for(const id of ['mission-diagnosis','mission-logs','mission-references'])$('#'+id).value='';S.preflight=null;S.preflightId='';$('#mission-start').disabled=true;$('#preflight-results').textContent='';renderFileSummary();$('#upload-state').textContent='示例材料已经放入输入框，正在自动检查。';setAnalysisProcess('working','正在阅读示例材料','确认材料是否齐全并理解问题');if($('#demo-modal').open)$('#demo-modal').close();schedulePreflight();toast('示例已载入')}
-function fileList(){const all=[];for(const role of ['diagnosis_results','log_reports','references'])for(const f of getRoleFiles(role))all.push({role,file:f});return all}
+function selectDemo(c){
+  if(!c||!can('operator')||S.busy)return;
+  const task=$('#mission-task');
+  if((fileList().length||$('#mission-scope').value||task.value!==task.defaultValue)&&
+     !window.confirm('载入示例将替换当前问题、设备名称和材料。要继续吗？'))return;
+  if(!$('#screen-upload').classList.contains('active'))useView('upload');
+  const prompts={TC01:'反作用轮最近出现电流升高、绕组温度上升，但控制指令没有明显变化。请结合这些材料判断最值得排查的原因，告诉我现有证据够不够，以及下一步应该先检查什么。',TC02:'电池在负载升高时出现明显压降，卸载后又恢复。请判断是否可能与电池内阻增大有关，并说明还需要排除哪些情况。',TC04:'推进系统出现了一个资料库里没有的故障提示。请判断现有日志和资料能支持到什么程度，不要在证据不足时给出确定结论。',TC06:'姿态与通信分系统在接近的时间段都出现异常。请分别分析两个现象，并判断现有材料能否证明它们之间存在因果关系。'};
+  for(const role of materialRoles){
+    S.files[role]=(c.files?.[role]||[]).map(f=>new File([f.content],f.name,{type:'text/plain'}));
+  }
+  task.value=prompts[c.id]||task.defaultValue;
+  $('#mission-scope').value=c.equipment_scope||'';
+  if($('#demo-modal').open)$('#demo-modal').close();
+  S.uploadRevision++;
+  refreshAnalysisDraft();
+  toast('已载入合成案例');
+}
+function fileList(){
+  return materialRoles.flatMap(role=>getRoleFiles(role).map(file=>({role,file})));
+}
 function validUploads(){
   if(!can('operator'))throw new Error('当前身份没有新建任务权限');
-  const files=fileList();if(files.length<3)throw new Error('请为诊断结果、运行日志和参考文献分别选择文件');
-  for(const role of ['diagnosis_results','log_reports','references'])if(!getRoleFiles(role).length)throw new Error('缺少'+({diagnosis_results:'诊断结果',log_reports:'运行日志',references:'参考文献'}[role]));
+  const files=fileList();
+  const missing=materialRoles.filter(role=>!getRoleFiles(role).length).map(role=>materialLabels[role]);
+  if(missing.length)throw new Error('还需添加'+missing.join('、'));
   if(files.length>30)throw new Error('一次最多上传 30 份材料');
   const suffix={diagnosis_results:/\.(json|csv|txt|md|pdf|docx)$/i,log_reports:/\.(log|json|csv|txt|md|pdf|docx)$/i,references:/\.(txt|md|pdf|docx)$/i};
-  for(const {role,file} of files){if(!suffix[role].test(file.name))throw new Error('格式不支持：'+file.name);if(file.size>32*1024*1024)throw new Error('文件大于 32 MiB：'+file.name)}
+  for(const {role,file} of files){if(!suffix[role].test(file.name))throw new Error(materialLabels[role]+'不支持该格式，请移除或重新选择文件：'+file.name);if(file.size>32*1024*1024)throw new Error('文件大于 32 MiB：'+file.name)}
   if(files.reduce((s,item)=>s+item.file.size,0)>90*1024*1024)throw new Error('单次任务材料总量不得超过 90 MiB');
   return files;
 }
@@ -254,54 +439,152 @@ function mappedFiles(files){
   return entries;
 }
 function setUploadMessage(msg){$('#upload-state').textContent=msg}
-async function preflight(){if(S.busy)return;const revision=S.uploadRevision;S.busy=true;$('#mission-preflight').disabled=true;$('#mission-start').disabled=true;try{
-  const files=mappedFiles(validUploads());setUploadMessage('正在安全保存你添加的材料…');setAnalysisProcess('working','正在整理材料','先保存文件，再确认每类材料是否可读');
-  const job=await api('/v1/platform/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:$('#mission-task').value.trim()||'分析故障原因与处置建议',work_mode:'normal',analysis_engine_id:S.analysisEngineId||'rules'})});
-  const id=job.job_id;for(const item of files){setUploadMessage(`正在读取：${item.name}`);await api(`/v1/platform/jobs/${qs(id)}/files/${qs(item.name)}`,{method:'PUT',body:item.file})}
-  const manifest={schema_version:'astrograph-result-log-review.v1',diagnosis_results:files.filter(f=>f.role==='diagnosis_results').map(f=>f.name),log_reports:files.filter(f=>f.role==='log_reports').map(f=>f.name),references:files.filter(f=>f.role==='references').map(f=>f.name)};
-  const scope=$('#mission-scope').value.trim();if(scope)manifest.equipment_scope=scope;
-  setAnalysisProcess('working','正在核对材料','检查诊断、日志和参考资料是否能够互相对应');await api(`/v1/platform/jobs/${qs(id)}/files/analysis_input.json`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(manifest)});
-  const check=await api(`/v1/platform/jobs/${qs(id)}/preflight`,{method:'POST'});if(S.uploadRevision!==revision){setUploadMessage('材料已更新，正在重新检查最新输入。');return;}S.preflight=check;S.preflightId=id;
-  $('#preflight-results').innerHTML=`<div class="check-row"><strong>${check.can_start?'输入预检通过':'输入预检未通过'}</strong></div>`;
-  const problem=check.blockers||check.issues||check.errors||check.reason;setUploadMessage(check.can_start?'材料检查完成，可以开始分析。':(Array.isArray(problem)?problem.join('；'):String(problem||'有些材料还不能用于分析，请根据提示补充。')));
-  setAnalysisProcess(check.can_start?'ready':'error',check.can_start?'材料已经准备好':'还需要补充材料',check.can_start?'点击“开始分析”，我会梳理证据和建议':'请查看下方提示后重新添加或检查材料');
-  $('#mission-start').disabled=!check.can_start; S.jobId=id;remember(id);renderFileSummary();
-}catch(e){if(S.uploadRevision===revision){setUploadMessage('材料检查没有完成：'+e.message);setAnalysisProcess('error','材料检查没有完成','请按提示检查文件后重试');toast('材料检查没有完成')}}finally{S.busy=false;$('#mission-preflight').disabled=false;if(S.uploadRevision!==revision)schedulePreflight()}}
-function remember(id){S.jobId=id;try{if(['local','disabled'].includes(S.identity?.mode))localStorage.setItem('astrograph-mission-job-id',id);else localStorage.removeItem('astrograph-mission-job-id')}catch{}}
-async function startJob(){if(S.busy||!S.preflight?.can_start||!S.preflightId)return;S.busy=true;$('#mission-start').disabled=true;$('#mission-progress').hidden=false;$('#mission-progress-inner').style.width='12%';try{
-  const id=S.preflightId;setAnalysisProcess('working','正在开始分析','系统将按证据强弱逐步形成判断');await api(`/v1/platform/jobs/${qs(id)}/start`,{method:'POST'});
-  const stagePct={QUEUED:18,EXPANDING_INPUTS:30,CLASSIFYING_ARTIFACT:42,MATERIAL_KNOWLEDGE_FUSION:64,POST_DIAGNOSIS_KNOWLEDGE:81,REPORTING:95,COMPLETED:100};
-  const stageText={QUEUED:['分析任务已排队','马上开始读取材料'],EXPANDING_INPUTS:['正在阅读全部材料','把文件内容整理成可核对的证据'],CLASSIFYING_ARTIFACT:['正在识别异常线索','区分诊断判断、运行现象和参考依据'],MATERIAL_KNOWLEDGE_FUSION:['正在交叉核对证据','比较日志、诊断结果与参考资料是否一致'],POST_DIAGNOSIS_KNOWLEDGE:['正在判断证据边界','确认哪些结论有依据、哪些仍需人工核查'],REPORTING:['正在整理分析结果','用通俗语言汇总结论、风险和下一步'],COMPLETED:['分析完成','正在打开结果']};
-  let completed=false;for(let tries=0;tries<900;tries++){
-    const status=await api(`/v1/platform/jobs/${qs(id)}`);const label=status.stage_detail||status.stage||status.status;
-    const spoken=stageText[status.stage]||['正在分析','正在处理当前材料'];setAnalysisProcess('working',spoken[0],spoken[1]);setUploadMessage(spoken[1]);
-    $('#mission-progress-inner').style.width=`${stagePct[status.stage]||75}%`;
-    if(status.status==='SUCCEEDED'){setAnalysisProcess('ready','分析完成','结论、证据和下一步已经整理好');await openJob(id);toast('分析结果已生成');completed=true;break}
-    if(status.status==='FAILED')throw new Error(status.error?.message||'后端任务失败');
-    await new Promise(resolve=>setTimeout(resolve,900));
+async function preflight(){
+  if(S.busy||preflightController||!$('#screen-upload').classList.contains('active'))return;
+  if(!S.analysisEngineLoaded)return toast('正在读取处理引擎，请稍候');
+  clearPreflight();
+  const revision=S.uploadRevision;
+  const controller=new AbortController();
+  preflightController=controller;
+  const request=async (path,options)=>{
+    const response=await api(path,{...options,signal:controller.signal});
+    // Some embedded transports don't implement fetch cancellation.
+    controller.signal.throwIfAborted();
+    return response;
+  };
+  $('#mission-preflight').disabled=true;
+  try{
+    const files=mappedFiles(validUploads());
+    const scope=$('#mission-scope').value.trim();
+    const task=$('#mission-task').value.trim()||'分析故障原因与处置建议';
+    setAnalysisProcess('working','上传材料','正在创建本次预检任务');
+    const job=await request('/v1/platform/jobs',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({task,work_mode:'normal',analysis_engine_id:S.analysisEngineId||'rules'})
+    });
+    const path='/v1/platform/jobs/'+qs(job.job_id);
+    const manifest={schema_version:'astrograph-result-log-review.v1',diagnosis_results:[],log_reports:[],references:[]};
+    if(scope)manifest.equipment_scope=scope;
+    for(const [index,item] of files.entries()){
+      setUploadMessage(`正在上传 ${index+1}/${files.length} · ${item.name}`);
+      await request(path+'/files/'+qs(item.name),{method:'PUT',body:item.file});
+      manifest[item.role].push(item.name);
+    }
+    setAnalysisProcess('working','预检材料','核对文件格式与内容');
+    await request(path+'/files/analysis_input.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(manifest)});
+    const check=await request(path+'/preflight',{method:'POST'});
+    if(S.uploadRevision!==revision)return;
+    S.preflight=check;
+    S.preflightId=job.job_id;
+    $('#preflight-results').textContent=check.can_start?'输入预检通过':'输入预检未通过';
+    const problem=check.blockers||check.issues||check.errors||check.reason;
+    setUploadMessage(check.can_start?`共 ${files.length} 份材料，使用${$('#analysis-engine-label').textContent}。`:
+      (Array.isArray(problem)?problem.map(x=>x.message||x).join('；'):String(problem||'请检查材料后重试。')));
+    setAnalysisProcess(check.can_start?'ready':'error',check.can_start?'材料已就绪':'需要补充材料',
+      check.can_start?'点击“开始分析”生成报告':'请根据提示修改后重新检查');
+    $('#mission-start').disabled=!check.can_start;
+    // The active report keeps its own job ID until a completed report is opened.
+    renderFileSummary();
+  }catch(error){
+    if(controller.signal.aborted||S.uploadRevision!==revision)return;
+    setUploadMessage(error.message);
+    setAnalysisProcess('error','预检未完成','检查材料后重试');
+    toast('预检未完成，请查看下方提示');
+  }finally{
+    if(preflightController===controller){
+      preflightController=null;
+      $('#mission-preflight').disabled=false;
+    }
   }
-  if(!completed)throw new Error('任务等待超时，请到任务记录查询最新状态');
-}catch(e){setUploadMessage('分析没有完成：'+e.message);setAnalysisProcess('error','分析没有完成','可以保留当前材料并稍后重试');toast('分析没有完成')}finally{S.busy=false;$('#mission-progress').hidden=true}}
-async function openJob(id,destination='report'){
-  const request=++S.openRequest;
+}
+function setAnalysisLocked(locked){
+  S.busy=locked;
+  $('.analysis-composer-panel').inert=locked;
+  $('#inline-demo-cases').inert=locked;
+}
+function remember(id){S.jobId=id;try{if(['local','disabled'].includes(S.identity?.mode))localStorage.setItem('astrograph-mission-job-id',id);else localStorage.removeItem('astrograph-mission-job-id')}catch{}}
+async function startJob(){
+  if(S.busy||!can('operator')||!$('#screen-upload').classList.contains('active')||!S.preflight?.can_start||!S.preflightId)return;
+  const revision=S.uploadRevision;
+  const id=S.preflightId;
+  S.preflightId='';
+  setAnalysisLocked(true);
+  $('#mission-start').disabled=true;
+  $('#mission-progress').hidden=false;
+  $('#mission-progress-inner').style.width='12%';
+  try{
+    setAnalysisProcess('working','正在开始分析','系统将按证据强弱逐步形成判断');
+    await api(`/v1/platform/jobs/${qs(id)}/start`,{method:'POST'});
+    const stagePct={QUEUED:18,EXPANDING_INPUTS:30,CLASSIFYING_ARTIFACT:42,MATERIAL_KNOWLEDGE_FUSION:64,POST_DIAGNOSIS_KNOWLEDGE:81,REPORTING:95,COMPLETED:100};
+    const stageText={QUEUED:['分析任务已排队','马上开始读取材料'],EXPANDING_INPUTS:['正在阅读全部材料','把文件内容整理成可核对的证据'],CLASSIFYING_ARTIFACT:['正在识别异常线索','区分诊断判断、运行现象和参考依据'],MATERIAL_KNOWLEDGE_FUSION:['正在交叉核对证据','比较日志、诊断结果与参考资料是否一致'],POST_DIAGNOSIS_KNOWLEDGE:['正在判断证据边界','确认哪些结论有依据、哪些仍需人工核查'],REPORTING:['正在整理分析结果','用通俗语言汇总结论、风险和下一步'],COMPLETED:['分析完成','正在打开结果']};
+    let completed=false;for(let tries=0;tries<900;tries++){
+      if(S.uploadRevision!==revision)return;
+      const status=await api(`/v1/platform/jobs/${qs(id)}`);
+      if(S.uploadRevision!==revision)return;
+      const spoken=stageText[status.stage]||['正在分析','正在处理当前材料'];setAnalysisProcess('working',spoken[0],spoken[1]);setUploadMessage(spoken[1]);
+      $('#mission-progress-inner').style.width=`${stagePct[status.stage]||75}%`;
+      if(status.status==='SUCCEEDED'){
+        $$('[data-upload-step]').forEach(step=>{
+          step.classList.remove('active');
+          step.classList.add('done');
+        });
+        setAnalysisProcess('ready','分析完成','可在任务档案中查看报告');
+        setUploadMessage('若需再次分析，请调整问题或材料，或点击“重新检查”。');
+        if($('#screen-upload').classList.contains('active'))await openJob(id,'report',()=>$('#screen-upload').classList.contains('active'));
+        if(S.uploadRevision===revision)toast('分析结果已生成');
+        completed=true;
+        break;
+      }
+      if(status.status==='FAILED')throw new Error(status.error?.message||'后端任务失败');
+      await new Promise(resolve=>setTimeout(resolve,900));
+    }
+    if(!completed)throw new Error('任务等待超时，请到任务记录查询最新状态');
+  }catch(error){
+    if(S.uploadRevision!==revision)return;
+    setUploadMessage(error.message);
+    setAnalysisProcess('error','分析未完成','请到任务档案查看状态，或重新检查材料');
+    toast('分析没有完成');
+  }finally{
+    if(S.uploadRevision===revision){
+      setAnalysisLocked(false);
+      $('#mission-progress').hidden=true;
+    }
+  }
+}
+async function openJob(id,destination='report',current=()=>true,requested=null){
+  const request=++S.openRequest,originView=panelVersion;
+  const currentView=()=>current()&&(!['assistant','report'].includes(destination)||panelVersion===originView);
   const report=await api(`/v1/platform/jobs/${qs(id)}/report`);
   // A slow response must never replace the event or the account selected afterward.
-  if(request!==S.openRequest)return null;
-  if(S.report?.job_id&&S.report.job_id!==report.job_id)resetConversation();
+  if(request!==S.openRequest||!currentView())return null;
+  if(report?.job_id!==id)throw new Error('报告编号与所选任务不一致');
+  const valid=()=>request===S.openRequest&&currentView();
+  let snapshot=null;
+  if(report.artifact_kind==='R21_NATIVE_SNAPSHOT'){
+    if(!workEnabled('plugins'))throw new Error('请在已接入诊断服务的工作台中打开该窗口');
+    const {loadWindow}=await import('./mission_windows.js');
+    if(!valid())return null;
+    snapshot=await loadWindow({api,jobId:id,current:valid,requested});
+    if(!valid())return null;
+  }else if(requested)throw new Error('该任务没有绑定的诊断窗口');
+  if(S.report?.job_id!==id||snapshot?.sha!==S.snapshot?.sha)resetConversation();
+  S.snapshot=snapshot;
   S.report=report;remember(id);S.selectedEvent=id;S.reportTab='conclusion';
   $$('[data-report-tab]').forEach(b=>b.classList.toggle('active',b.dataset.reportTab==='conclusion'));
-  renderReport();renderWorkbench();
+  renderReport();renderWorkbench();renderChat();
   // Event queue already navigated synchronously. Do not pull users back if they left the workbench.
-  if(destination==='report')useView('report');
+  if(destination==='report'||destination==='assistant')useView(destination);
   return report;
+}
+function focusTask(id){
+  ++S.openRequest;
+  if(S.report?.job_id!==id){S.report=null;S.snapshot=null;resetConversation()}
+  S.selectedEvent=id;remember(id);renderReport();renderWorkbench();
 }
 function enterEvent(item){
   if(!item?.job_id)return;
-  const citation=$('#evidence-detail');if(citation?.open)citation.close();
   const id=item.job_id;
-  ++S.openRequest; // Invalidate an outstanding request for any previous event.
-  if(S.report?.job_id!==id){S.report=null;resetConversation();}
-  S.selectedEvent=id;remember(id);renderReport();
+  focusTask(id);
   // Navigation is immediate; report I/O may still be in flight.
   useView('workbench');
   if(item.status!=='SUCCEEDED')return; // Failed/queued/running jobs still have a workbench.
@@ -360,11 +643,12 @@ function citationDisplay(id,source){
  if(source?.role==='confirmed_case')return '历史案例 '+id;
  return id.length>28?id.slice(0,18)+'…':id;
 }
+const gapNames={NO_APPROVED_MODEL_KG:'缺少同型号已审图谱',MISSING_INDEPENDENT_SYMPTOM_OBSERVATION:'缺少独立日志佐证',LOG_CONTRADICTION_REQUIRES_REVIEW:'日志中存在反证',PUBLIC_SEED_REQUIRES_MODEL_SPECIFIC_REVIEW:'公开图谱尚需型号级审核',CONFLICTED_NEGATED_CONDITIONAL_OR_REVERSE_PATH:'图谱存在争议或不能正向推断的路径',INVALID_APPROVED_RELATION_PROVENANCE:'已审关系的来源不完整'};
+const citationRoles={diagnosis_results:'诊断结果',log_reports:'运行日志',references:'参考资料',uploaded_reference:'本次上传资料（未经型号级审核）',approved_reference:'历史已审核参考资料',public_literature:'公开文献',ontology_candidate:'待审核知识候选',graph_association:'已审图谱关联',confirmed_case:'历史核验案例'};
 function showCitationSource(e,title){
- const roles={diagnosis_results:'诊断结果',log_reports:'运行日志',references:'参考资料',uploaded_reference:'本次上传资料（未经型号级审核）',approved_reference:'历史已审核参考资料',public_literature:'公开文献',ontology_candidate:'待审核知识候选',graph_association:'已审图谱关联',confirmed_case:'历史核验案例'};
  const sourceLabel=e.role==='graph_association'?'知识版本':e.role==='confirmed_case'?'案例记录':'来源文件';
  const locatorLabel=e.role==='graph_association'?'关系类型':e.role==='confirmed_case'?'独立核验来源':e.role==='public_literature'?'来源网址':'原文定位';
- const entries=[['引用编号',e.evidence_id],['来源类别',roles[e.role]||e.role],[sourceLabel,e.filename===e.evidence_id&&e.role==='confirmed_case'?'':e.filename],[locatorLabel,e.locator],['文件 SHA-256',e.sha256]].filter(([,value])=>value);
+ const entries=[['引用编号',e.evidence_id],['来源类别',citationRoles[e.role]||e.role],[sourceLabel,e.filename===e.evidence_id&&e.role==='confirmed_case'?'':e.filename],[locatorLabel,e.locator],['文件 SHA-256',e.sha256]].filter(([,value])=>value);
  $('#evidence-detail-title').textContent=title;
  $('#evidence-source-meta').innerHTML=entries.map(([label,val])=>`<div><dt>${html(label)}</dt><dd title="${html(val||'未提供')}">${html(val||'未提供')}</dd></div>`).join('');
  $('#evidence-quote-title').textContent=['graph_association','confirmed_case'].includes(e.role)?'报告保留的来源信息':'报告保留的原文摘录';
@@ -389,9 +673,136 @@ function renderModelExplanation(report,knowledge,review){
   const limitations=(model.limitations||[]).slice(0,6).map(x=>`<li>${html(x)}</li>`).join('');
   return `<section class="panel model-result"><div class="model-result-head"><div><span>大模型辅助分析</span><h2>${html(engineName)}</h2></div><span class="chip">需专家复核</span></div><div class="model-source-strip"><span>本次上传文献 <b>${uploaded}</b> 条命中</span><span>内置已审核图谱 <b>${graphPaths}</b> 条路径</span><span>引用检查 <b>${html(model.citation_reference_validation||'未评估')}</b></span></div>${claimRows?`<div class="model-result-section"><h3>观测、原因假设与依据</h3><ol>${claimRows}</ol></div>`:''}${actionRows?`<div class="model-result-section"><h3>建议处置与核查</h3><ol>${actionRows}</ol></div>`:''}${limitations?`<details class="technical-details"><summary>查看模型局限与使用边界</summary><ul class="list">${limitations}</ul></details>`:''}<div class="model-safety-line">这是基于证据的辅助研判，不构成自动控制授权；涉及设备操作时仍需人工审批。</div></section>`;
 }
-function renderReport(){const host=$('#report-content');for(const id of ['report-export-json','report-export-md'])$('#'+id).hidden=!S.report;if(!S.report){updateActionSummary();host.innerHTML='<div class="empty">请选择已完成的任务，或上传材料生成报告。</div>';$('#report-job-label').textContent='未选择任务';return}
+// Keep the user's filter across tab changes, scoped to the loaded report only.
+const reportEvidenceFilters=new WeakMap();
+function renderReportEvidence(host,report,ingest){
+  const items=findings();
+  const sourceCounts=new Map();
+  const searchable=items.map(e=>{
+    const source=e.role||'unknown';
+    sourceCounts.set(source,(sourceCounts.get(source)||0)+1);
+    return [e.evidence_id,e.filename,e.locator,e.excerpt].join(' ').toLowerCase();
+  });
+  const sourceLabel=key=>citationRoles[key]||(key==='unknown'?'来源未标注':key);
+  const rows=items.map((e,index)=>`
+    <article class="evidence-row">
+      <div class="report-evidence-heading">
+        <strong>${html(sourceLabel(e.role||'unknown'))}</strong>
+        <code>${html(e.evidence_id)}</code>
+        <button class="evidence-inspect" type="button" data-report-evidence-index="${index}"
+                aria-label="查看证据 ${html(e.evidence_id||index+1)} 的原文定位">查看原文定位 →</button>
+      </div>
+      <small>${html([e.filename,e.locator].filter(Boolean).join(' · ')||'原文定位待补充')}</small>
+      <p>${html(e.excerpt||'报告未保留原文摘录')}</p>
+    </article>`).join('');
+  host.innerHTML=`
+    <section class="panel report-block">
+      <div class="report-evidence-heading">
+        <h2>日志与文献证据</h2>
+        <span id="report-evidence-count" role="status"></span>
+      </div>
+      <div class="report-evidence-tools" role="search" aria-label="查找报告证据" ${items.length?'':'hidden'}>
+        <input id="report-evidence-search" type="search" autocomplete="off" aria-label="搜索证据" placeholder="搜索原文、文件名、位置或编号">
+        <select id="report-evidence-source" aria-label="证据来源">
+          <option value="">全部来源</option>
+          ${[...sourceCounts].map(([key,count])=>`<option value="${html(key)}">${html(sourceLabel(key))} (${count})</option>`).join('')}
+        </select>
+        <button type="button" class="text-btn" id="report-evidence-clear">清空筛选</button>
+      </div>
+      <div id="report-evidence-rows">${rows}</div>
+      <div id="report-evidence-empty" class="empty">${items.length?'未找到符合条件的证据。请更换关键词或清空筛选。':'本报告没有可定位的证据片段。请核对上传材料及文档解析结果。'}</div>
+    </section>
+    <section class="panel report-block"><h2>文档解析与检索</h2>${ingest.map(d=>`<div class="evidence-row"><strong>${html(d.filename)}</strong><small>${html(d.parser||'')} · ${html(d.chunk_count||0)} 片段</small></div>`).join('')||'<div class="empty">当前没有文档解析信息。</div>'}</section>`;
+  if(!items.length)return;
+  const search=$('#report-evidence-search'),source=$('#report-evidence-source'),clear=$('#report-evidence-clear');
+  const list=$('#report-evidence-rows');
+  const previous=reportEvidenceFilters.get(report);
+  search.value=previous?.query||'';
+  source.value=previous?.source||'';
+  function filter(){
+    reportEvidenceFilters.set(report,{query:search.value,source:source.value});
+    const terms=search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let visible=0;
+    // Keep original report order and indices even when most rows are hidden.
+    items.forEach((item,index)=>{
+      const match=(!source.value||source.value===(item.role||'unknown'))&&terms.every(term=>searchable[index].includes(term));
+      list.children[index].hidden=!match;
+      if(match)visible++;
+    });
+    $('#report-evidence-count').textContent=`${visible} / ${items.length} 条`;
+    $('#report-evidence-empty').hidden=visible>0;
+    clear.disabled=!source.value&&!search.value;
+  }
+  list.onclick=event=>{
+    const button=event.target.closest('[data-report-evidence-index]');
+    if(button&&report===S.report)inspectEvidence(Number(button.dataset.reportEvidenceIndex));
+  };
+  search.oninput=filter;
+  source.onchange=filter;
+  clear.onclick=()=>{search.value='';source.value='';filter();search.focus()};
+  filter();
+}
+
+function renderWindowReport(host){
+  const snap=S.snapshot;
+  $('#report-job-label').textContent=S.jobId;
+  $('#action-summary').hidden=true;
+  $('#screen-report .report-tabs').hidden=true;
+  host.removeAttribute('role');
+  host.removeAttribute('aria-labelledby');
+  host.innerHTML='<section class="panel window-facts"><h2>诊断窗口</h2><label>窗口序号 <select aria-label="选择诊断窗口"></select></label><span></span><dl></dl><p>正式候选来自所选窗口，需结合原始遥测和专家意见复核。</p></section>';
+  const select=host.querySelector('select');
+  for(const row of snap.windows)select.add(new Option(String(row.binding.window_index),row.snapshot_sha256));
+  select.value=snap.sha;
+  host.querySelector('span').textContent=snap.interval;
+  host.querySelector('dl').innerHTML=snap.fields.map(([k,v])=>`<dt>${html(k)}</dt><dd>${html(v)}</dd>`).join('');
+  select.onchange=async()=>{
+    select.disabled=true;
+    try{
+      await openJob(S.jobId,'restore',()=>select.isConnected&&S.snapshot===snap,{sha:select.value,index:snap.windows[select.selectedIndex].binding.window_index});
+    }catch(error){if(select.isConnected){select.value=snap.sha;toast(error.message)}}
+    finally{select.disabled=false}
+  };
+}
+
+function renderReport(){
+  const host=$('#report-content');
+  $('#report-actions').hidden=!S.report;
+  $('#screen-report .report-tabs').hidden=!S.report;
+  if(!S.report||$('#report-job-label').textContent!==(S.report.job_id||S.jobId)){
+    $('#report-actions .report-more').open=false;
+    const dialog=$('#evidence-detail');
+    if(dialog.open)dialog.close();
+    $('#evidence-source-meta').replaceChildren();
+    $('#evidence-source-quote').replaceChildren();
+    $('.evidence-source-boundary').textContent='';
+  }
+  $('#report-review-jump').hidden=!!S.snapshot||!can('reviewer');
+  $('#report-export-md').hidden=!!S.snapshot;
+  $('#report-actions .report-more').hidden=!!S.snapshot;
+  if(S.snapshot){renderWindowReport(host);return}
+  updateActionSummary();
+  if(!S.report){
+    S.reportTab='conclusion';
+    host.removeAttribute('role');
+    host.removeAttribute('aria-labelledby');
+    host.removeAttribute('tabindex');
+    host.innerHTML='<div class="panel"><h2>还没有选择报告</h2><p>从任务档案中选择已完成的分析，查看结论和原始依据。</p><button type="button" class="btn primary" id="report-history">选择任务</button></div>';
+    $('#report-history').onclick=()=>useView('history');
+    $('#report-job-label').textContent='未选择任务';
+    return;
+  }
+  host.setAttribute('role','tabpanel');
+  host.tabIndex=0;
+  $$('[data-report-tab]').forEach(button=>{
+    const active=button.dataset.reportTab===S.reportTab;
+    button.classList.toggle('active',active);
+    button.setAttribute('aria-selected',String(active));
+    button.tabIndex=active?0:-1;
+    if(active)host.setAttribute('aria-labelledby',button.id);
+  });
   const report=S.report,cases=candidates(),review=report.analysis?.material_reasoning||{},knowledge=report.analysis?.knowledge_enrichment||{};
-  $('#report-job-label').textContent=report.job_id||S.jobId;updateActionSummary();
+  $('#report-job-label').textContent=report.job_id||S.jobId;
   if(S.reportTab==='conclusion'){
     const cards=cases.length?cases.map(c=>{const causes=(c.cause_hypotheses||[]),measures=(c.handling_measures||[]),checks=(c.verification_checks||[]);return `<article class="panel report-block report-narrative"><div class="result-lead"><span>目前最值得核查的方向</span><strong>${html(c.fault_name||'尚未形成明确故障方向')}</strong></div><section class="report-section"><h3>为什么会这样判断</h3>${causes.map(x=>`<p>${html(x.text)}</p>`).join('')||'<p>现有材料还不足以支持具体的故障原因，因此系统没有补造解释。</p>'}</section><section class="report-section"><h3>建议先做什么</h3><ul class="list">${measures.map(x=>`<li><span class="measure-tag">${html(/检查|核对|查看|记录|比对|读取/.test(x.action||'')&&!/重启|切换|复位|卸载|执行|发送指令/.test(x.action||'')?'可以先核查':/重启|切换|复位|卸载|执行|发送指令/.test(x.action||'')?'需要审批':'分析建议')}</span>${html(x.action)}</li>`).join('')||'<li>先补充独立证据，再请领域专家复核。</li>'}</ul></section>${checks.length?`<section class="report-section"><h3>怎样确认</h3><ol class="list">${checks.map(x=>`<li>${html(x)}</li>`).join('')}</ol></section>`:''}<details class="detail-row technical-details"><summary>查看技术标识与系统状态</summary><div class="report-meta"><span class="chip">故障标识：${html(c.fault_id)}</span><span class="chip">${html(c.status==='PROVISIONAL_LOG_CUE'?'日志线索仍需核验':'还缺少独立日志佐证')}</span></div></details></article>`}).join(''):'<div class="panel"><div class="empty">现有材料没有形成可信的故障方向。系统不会仅凭零散日志或参考资料编造结论。</div></div>';
     const abstain=review.answer_policy?.all_candidates_abstained!==false;
@@ -400,12 +811,9 @@ function renderReport(){const host=$('#report-content');for(const id of ['report
     const modelAvailable=report.analysis_engine?.kind==='llm'&&knowledge.model_explanation?.status==='AVAILABLE_REQUIRES_EXPERT_REVIEW';
     host.innerHTML=modelAvailable?`${modelNarrative}<details class="panel report-block rule-report-details"><summary>查看规则研判与证据边界</summary>${ruleNarrative}</details>`:`${modelNarrative}${ruleNarrative}`;
   }else if(S.reportTab==='evidence'){
-    const rows=findings().map(e=>`<div class="evidence-row"><strong>${html(e.evidence_id||'')} · ${html(e.filename||'')} · ${html(e.locator||'')}</strong><p>${html(e.excerpt||'')}</p></div>`).join('');
-    const ingest=knowledge.document_ingestion||[];
-    host.innerHTML=`<div class="panel report-block"><h2>日志与文献证据</h2>${rows||'<div class="empty">尚无可定位的日志或文献片段。</div>'}</div><div class="panel report-block"><h2>文档解析与检索</h2>${ingest.map(d=>`<div class="evidence-row"><strong>${html(d.filename)}</strong><small>${html(d.parser||'')} · ${html(d.chunk_count||0)} 片段</small></div>`).join('')||'<div class="empty">当前没有文档解析信息。</div>'}</div>`;
+    renderReportEvidence(host,report,knowledge.document_ingestion||[]);
   }else if(S.reportTab==='reasoning'){
     const rs=review.candidates||[];
-    const gapNames={NO_APPROVED_MODEL_KG:'缺少同型号已审图谱',MISSING_INDEPENDENT_SYMPTOM_OBSERVATION:'缺少独立日志佐证',LOG_CONTRADICTION_REQUIRES_REVIEW:'日志中存在反证',PUBLIC_SEED_REQUIRES_MODEL_SPECIFIC_REVIEW:'公开图谱尚需型号级审核',CONFLICTED_NEGATED_CONDITIONAL_OR_REVERSE_PATH:'图谱存在争议或不能正向推断的路径',INVALID_APPROVED_RELATION_PROVENANCE:'已审关系的来源不完整'};
     const chains=rs.map(item=>{const hop=item.multi_hop||{};
       const paths=(hop.approved_paths||[]).slice(0,8).map((path,i)=>`<div class="hop-path"><div class="report-meta"><strong>知识路径 ${i+1}</strong><span class="chip">${html(path.hop_count)} 跳</span>${path.contains_reverse_association?'<span class="chip">含逆向关联 · 不能作因果证明</span>':''}</div><div class="hop-steps">${(path.hops||[]).map(step=>`<div class="hop-step"><div class="hop-step-top"><strong>${html(step.source?.name||'未知实体')} → ${html(step.target?.name||'未知实体')}</strong><span class="chip">${html(step.relation_type||'关系')}</span></div><div class="hop-reference">${html(step.evidence_quote||step.source_summary_zh||'来源有待补充')}</div><small>${html(step.edge_id||'')} · ${html(step.direction==='FORWARD'?'正向关系':'仅关联查询')}</small></div>`).join('')}</div></div>`).join('');
       const gaps=(hop.knowledge_gap_codes||[]).slice(0,8).map(code=>`<li>${html(gapNames[code]||code)}</li>`).join('');
@@ -415,14 +823,26 @@ function renderReport(){const host=$('#report-content');for(const id of ['report
     host.innerHTML=`<div class="panel"><h2>多跳推理与证据链</h2>${chains||'<div class="empty">没有已审核的型号级图谱路径。</div>'}<div class="warning-strip">图谱路径属于待核查的知识关联，不构成工程确诊，也不授权自动控制。</div></div>`;
   }else{
     host.innerHTML=`<div class="panel"><h2>复核与溯源</h2><div class="evidence-row"><strong>任务编号</strong>${html(report.job_id)}</div><div class="evidence-row"><strong>报告状态</strong>${html(report.status||'SUCCEEDED')}</div><div class="evidence-row"><strong>材料来源</strong>${html(report.artifact_kind||'—')}</div><div class="evidence-row"><strong>自动控制授权</strong>否</div><div id="report-review-status" class="evidence-row">读取专家复核状态…</div>${can('reviewer')?'<button type="button" class="btn primary" id="audit-to-review">进入人工复核</button>':''}</div>`;
-    if($('#audit-to-review'))$('#audit-to-review').onclick=()=>useView('review');api(`/v1/platform/jobs/${qs(S.jobId)}/manual-review/status`).then(x=>$('#report-review-status').textContent='人工复核：'+(statusZH[x.status]||x.status)+' · '+x.reviewed_count+'/'+x.total_count).catch(()=>$('#report-review-status').textContent='暂无人工复核信息');
+    if($('#audit-to-review'))$('#audit-to-review').onclick=()=>useView('review');
+    // A later tab or report has its own status node. Never write into that one.
+    const status=$('#report-review-status');
+    api(`/v1/platform/jobs/${qs(report.job_id||S.jobId)}/manual-review/status`).then(x=>{
+      status.textContent='人工复核：'+(statusZH[x.status]||x.status)+' · '+x.reviewed_count+'/'+x.total_count;
+    }).catch(()=>{status.textContent='暂无人工复核信息'});
   }
   $$('#report-content [data-model-citation]').forEach(button=>button.onclick=()=>{const source=citationSource(button.dataset.modelCitation);if(source)showCitationSource(source,'引用来源')});
 }
 function updateActionSummary(){
   const host=$('#action-summary');if(!host)return;
   const report=S.report,cases=candidates();
-  if(!report){host.hidden=true;return}host.hidden=false;
+  if(!report){
+    host.hidden=true;
+    $('#action-judgment').textContent='等待分析';
+    $('#action-evidence').textContent='—';
+    $('#action-evidence').dataset.decisionCode='NONE';
+    return;
+  }
+  host.hidden=false;
   const rows=report.analysis?.material_reasoning?.candidates||[];
   const decisions=rows.map(x=>x.multi_hop?.decision||'').filter(Boolean);
   const abstain=decisions.find(x=>x.startsWith('ABSTAIN'))||
@@ -432,7 +852,7 @@ function updateActionSummary(){
   const evidence=$('#action-evidence');evidence.dataset.decisionCode=code;
   evidence.innerHTML=code.startsWith('ABSTAIN')?`还不够，不能据此确诊<code>${html(code)}</code>`:`已有线索，还需要人工确认<code>${html(code)}</code>`;
   $('#action-risk').textContent='如果直接按当前方向处置，仍有误判风险';
-  $('#action-next').textContent=can('reviewer')?'请领域专家核对证据和原因':'补充独立证据后提交复核';$('#action-approval').textContent='未授权自动执行；处置前需要人工审批';
+  $('#action-next').textContent=can('reviewer')?'请领域专家核对证据和原因':'补充独立证据后提交复核';$('#action-approval').textContent='未授权自动执行，处置须经人工审批';
 }
 
 async function exportReport(format){
@@ -447,24 +867,197 @@ async function exportReport(format){
     setTimeout(()=>URL.revokeObjectURL(url),1500);
   }catch(error){toast('导出失败：'+error.message)}
 }
-function materialReply(input){
-  const prompt=input.trim(),report=S.report,cases=candidates();if(!report)return {title:'请选择分析报告',text:'目前没有可引用的分析报告。请先上传诊断结果、运行日志与参考文献，或从任务记录中选择已完成的分析。',route:'upload'};
-  const cause=/(原因|根因|为什么|故障|机理)/.test(prompt),actions=/(措施|处置|怎么做|检查|核查|建议|步骤)/.test(prompt),evidence=/(证据|日志|文献|引文|来源)/.test(prompt),uncertainty=/(未知|拒答|确诊|不足|风险|反证|缺口)/.test(prompt),graph=/(图谱|多跳|推理|关联)/.test(prompt);
-  if(![cause,actions,evidence,uncertainty,graph].some(Boolean))return {title:'当前问题没有足够的报告依据',text:'目前的对话仅用于查询已生成报告的原因、措施、证据、知识图谱和不确定性。未检索到相关字段时，我不会自行补充根因。',route:'report'};
-  if(graph){const rows=report.analysis?.material_reasoning?.candidates||[];return {title:'图谱推理',text:rows.length?rows.map(r=>`${r.fault_id||'候选'}：${r.multi_hop?.decision||r.multi_hop?.status||'无已审完整路径'}`).join('\n'):'未形成已审多跳因果路径。',route:'report',tab:'reasoning'}}
-  if(evidence){const lines=findings().slice(0,6).map(e=>`${e.evidence_id||''} ${e.filename||''} ${e.locator||''}：${String(e.excerpt||'').slice(0,110)}`);return {title:'可追溯的证据',text:lines.join('\n')||'报告没有可定位的引用条目，无法补造证据。',route:'report',tab:'evidence'}}
-  if(uncertainty){const abstain=report.analysis?.material_reasoning?.answer_policy?.all_candidates_abstained!==false;return {title:'证据与确诊边界',text:abstain?'当前没有充足的同型号、已审核知识路径及独立日志验证，因此拒绝确诊。':'报告存在候选机理路径，但这不是实际工程确诊；仍需复核时序、设备状态和替代原因。',route:'report',tab:'reasoning'}}
-  if(!cases.length)return {title:'尚无故障候选',text:'上游诊断没有给出可识别的候选。系统不会依据日志或参考文献自行编造故障编码。',route:'report'};
-  const lines=cases.slice(0,8).map(c=>`${c.fault_name||c.fault_id}：${(actions?(c.handling_measures||[]).map(x=>x.action):(c.cause_hypotheses||[]).map(x=>x.text)).slice(0,3).join('；')||'证据不足'}`);
-  return {title:actions?'建议措施（待工程审核）':'可能原因（未确诊）',text:lines.join('\n'),route:'report',tab:'conclusion'};
+// Each answer is derived from the open report. No chat prompts or excerpts are persisted.
+function resetConversation(){
+  $('#conversation').replaceChildren();
+  $('#chat-text').value='';
+  $('#chat-target').textContent='';
+  $('#chat-job').textContent='';
+  $('#chat-workspace').hidden=true;
+  $('#chat-empty').hidden=false;
+  syncComposer();
 }
-function say(kind,title,text,link){const box=document.createElement('div');box.className='message '+(kind==='user'?'user':'assistant');
-  const who=document.createElement('div');who.className='who';who.textContent=kind==='user'?'我':'AstroGraph · 报告检索';
-  const bubble=document.createElement('div');bubble.className='bubble';if(title){const bold=document.createElement('strong');bold.textContent=title;bubble.append(bold)}for(const t of String(text||'').split('\n')){const p=document.createElement('p');p.textContent=t;bubble.append(p)}box.append(who,bubble);
-  if(link){const jump=document.createElement('button');jump.className='resource';jump.type='button';jump.textContent='查看报告与完整出处 →';jump.onclick=()=>{if(link.tab){S.reportTab=link.tab;$$('[data-report-tab]').forEach(b=>b.classList.toggle('active',b.dataset.reportTab===link.tab))}useView(link.route)};box.append(jump)}
-  $('#conversation').append(box);box.scrollIntoView({block:'nearest',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+
+function syncComposer(){
+  $('#chat-form .send-btn').disabled=!$('#chat-text').value.trim()||!S.report;
+  $('#chat-clear').hidden=!$('#conversation .message');
 }
-function sendChat(){const q=$('#chat-text').value.trim();if(!q)return;$('#assistant-welcome')?.remove();say('user','',q);$('#chat-text').value='';const reply=materialReply(q);say('assistant',reply.title,reply.text,reply)}
+
+function checkedModel(report){
+  const model=report.analysis?.knowledge_enrichment?.model_explanation;
+  return report.analysis_engine?.kind==='llm'&&model?.status==='AVAILABLE_REQUIRES_EXPERT_REVIEW'?model:null;
+}
+
+function renderChat(){
+  if(!S.report||S.jobId!==S.report.job_id){resetConversation();return}
+  $('#chat-workspace').hidden=false;
+  $('#chat-empty').hidden=true;
+  const engine=S.report.analysis_engine||{};
+  const engineLabel=engine.kind==='llm'?(checkedModel(S.report)?(engine.name||engine.model||'大模型'):'模型结果不可用，已回退到规则引擎'):'规则引擎';
+  $('#chat-target').textContent=candidates().map(c=>c.fault_name||c.fault_id).join('、')||'当前报告未形成故障候选';
+  $('#chat-job').textContent=[S.jobId,engineLabel,findings().length+' 条证据'].join(' · ');
+  $('#chat-model').hidden=engine.kind!=='llm'||!!S.snapshot;
+  if(S.snapshot){
+    $('#chat-target').textContent='诊断窗口 '+S.snapshot.index+' · '+S.snapshot.interval;
+    $('#chat-job').textContent=S.jobId+' · '+S.snapshot.sha;
+  }
+  $$('.welcome-prompts button:not(#chat-model)').forEach(button=>button.hidden=!!S.snapshot);
+  $('#chat-window').hidden=!S.snapshot;
+  $('#chat-text').placeholder=S.snapshot?'查询本窗检测结果、候选或定位…':'询问原因、证据缺口，或输入证据编号、关键词…';
+  const host=$('#conversation');
+  if(!host.childElementCount){
+    host.innerHTML='<div id="assistant-welcome"><h2>想核对报告中的哪一项？</h2><p>从下方选择问题，或输入原文关键词查找出处。回答来自这份报告，不会再次调用模型。</p></div>';
+  }
+  syncComposer();
+}
+
+function materialReply(prompt){
+  const report=S.report,analysis=report.analysis||{},review=analysis.result_log_review||{};
+  const reasoning=analysis.material_reasoning?.candidates||[];
+  const answer=(title,rows,tab='conclusion')=>({title,rows,tab});
+  const line=(text,ids=[])=>({text,ids});
+  if(S.snapshot){
+    const rows=/(本窗|检测|窗口|报警|定位|候选|快照|判决)/.test(prompt)?
+      S.snapshot.fields.map(([name,value])=>line(name+' · '+value)):
+      [line('本窗仅提供检测、定位、正式候选及快照信息。没有可用于回答该问题的材料报告。')];
+    return answer('诊断窗口 '+S.snapshot.index+' · '+S.snapshot.interval,rows);
+  }
+  if(/(开始|启动|执行|运行|调用|重跑|重新)(.{0,8})(诊断|分析|工具|仿真|插件|任务|模型)/.test(prompt)){
+    return answer('未启动任务',[line(can('operator')?'聊天模式只查阅已生成的报告。请切换到工作模式，核对材料或工具参数后再执行。':'聊天模式只查阅已生成的报告。当前身份无权新建任务。')]);
+  }
+  const model=checkedModel(report);
+  if(/(模型|LLM)/i.test(prompt)){
+    if(!model)return answer('没有可展示的模型回答',[line('当前报告没有通过检查的模型结果。可在研判结论中查看处理引擎及规则研判。')]);
+    const claims=(model.claims||[]).filter(c=>c.text).map(c=>line(c.text,c.citation_ids));
+    return answer('报告中的模型陈述与引用 · 待复核',claims.length?claims:[line('本报告未列出可追溯的模型陈述。')]);
+  }
+  // Resolve an explicit reference before matching general words such as “日志”.
+  const direct=citationSource(prompt);
+  if(direct)return answer('指定引用',[line(direct.excerpt||'报告未保留原文摘录。',[prompt])],'evidence');
+  if(/(缺口|不足|缺少|缺失|补充|补证|未知|拒答|确诊|风险|反证|矛盾|不确定)/.test(prompt)){
+    const gaps=new Set(review.evidence_gaps||[]);
+    for(const candidate of reasoning){
+      for(const code of candidate.multi_hop?.knowledge_gap_codes||[]){
+        gaps.add([candidate.fault_name||candidate.fault_id,gapNames[code]||code].filter(Boolean).join(' · '));
+      }
+    }
+    if(!gaps.size)gaps.add('报告未列出具体缺口。仍需独立核验，不能据此确诊。');
+    return answer('证据缺口与确诊边界',[...gaps].map(gap=>line(gap)),'reasoning');
+  }
+  if(/(图谱|多跳|推理|关联路径)/.test(prompt)){
+    const paths=reasoning.map(c=>line([c.fault_name||c.fault_id,c.multi_hop?.decision||'无已审完整路径'].join(' · ')));
+    return answer('图谱推理 · 关联需核验',paths.length?paths:[line('报告中没有已审核的型号级路径。')],'reasoning');
+  }
+  const checks=/(措施|处置|怎么做|检查|核查|建议|步骤|核验)/.test(prompt);
+  const causes=/(原因|根因|为什么|故障|机理|候选)/.test(prompt);
+  if(checks||causes){
+    const rows=[];
+    for(const c of candidates()){
+      const name=c.fault_name||c.fault_id||'候选';
+      const items=checks?c.handling_measures:c.cause_hypotheses;
+      for(const item of items||[]){
+        const text=checks?item.action:item.text;
+        if(text)rows.push(line(name+' · '+text,item.basis_ids));
+      }
+      if(checks)for(const check of c.verification_checks||[])rows.push(line(name+' · '+check));
+    }
+    if(checks&&!rows.length)for(const item of review.handling_measures||[])rows.push(line(item.action,item.basis_ids));
+    if(!rows.length)rows.push(line('报告没有给出相应条目，请核对上游诊断结果和材料完整性。'));
+    return answer(checks?'规则研判的核查建议 · 处置需审批':'规则研判的可能原因 · 未确诊',rows);
+  }
+  const term=prompt.toLowerCase();
+  let hits=findings().filter(e=>[e.evidence_id,e.filename,e.locator,e.excerpt].some(v=>String(v||'').toLowerCase().includes(term)));
+  if(!hits.length&&/(证据|日志|文献|资料|引文|来源|依据|引用|出处)/.test(prompt)){
+    const log=/日志/.test(prompt),ref=/文献|参考资料/.test(prompt);
+    hits=findings().filter(e=>!log&&!ref||log&&e.role==='log_reports'||ref&&e.role==='references');
+  }
+  if(!hits.length)return answer('没有匹配的证据',[line('可尝试报告中的参数名、告警原文或证据编号，也可以在“日志与文献”中按来源筛选。')],'evidence');
+  return answer('证据摘录 · '+hits.length+' 条',hits.map(e=>line(e.excerpt||'报告未保留原文摘录。',[e.evidence_id])),'evidence');
+}
+
+function messageButton(label,handler){
+  const button=document.createElement('button');
+  button.type='button';button.className='text-btn';button.textContent=label;button.onclick=handler;
+  return button;
+}
+
+function showAnswer(prompt,reply){
+  const host=$('#conversation'),job=S.jobId;
+  $('#assistant-welcome')?.remove();
+  const user=document.createElement('div');
+  user.className='message user';
+  user.innerHTML='<div class="bubble"></div>';
+  user.firstElementChild.textContent=prompt;
+  user.append(messageButton('编辑问题',()=>{
+    if($('#chat-text').value.trim()&&!confirm('用这条问题替换输入框中的草稿？'))return;
+    $('#chat-text').value=prompt;syncComposer();$('#chat-text').focus();
+  }));
+  const result=document.createElement('article');
+  result.className='message assistant';
+  result.innerHTML='<div class="who">AstroGraph · 报告检索</div><div class="bubble"><strong></strong></div><div class="message-actions"></div>';
+  const bubble=result.querySelector('.bubble');
+  bubble.firstElementChild.textContent=reply.title;
+  const copyLines=[job,prompt,reply.title];
+  const overflow=document.createElement('details');
+  if(reply.rows.length>4)overflow.innerHTML='<summary>展开其余 '+(reply.rows.length-4)+' 条</summary>';
+  reply.rows.forEach(({text,ids},i)=>{
+    const part=document.createElement('div');
+    part.className='answer-part';
+    const body=document.createElement('p');body.textContent=text;part.append(body);
+    copyLines.push(text);
+    const sources=document.createElement('div');
+    sources.className='answer-sources';
+    for(const id of new Set((ids||[]).filter(Boolean))){
+      const source=citationSource(id);
+      if(!source){
+        const note=document.createElement('span');note.textContent=id+' · 未保留来源';sources.append(note);
+        continue;
+      }
+      const label=[id,source.filename,source.locator].filter(Boolean).join(' · ');
+      const button=messageButton(id,()=>{if(S.jobId===job)showCitationSource(source,'问答引用来源')});
+      button.setAttribute('aria-label','查看原文 '+label);button.title=label;
+      const role={diagnosis_results:'诊断',log_reports:'日志',references:'文献'}[source.role];
+      button.dataset.sourceId=id;
+      button.textContent=ids.length===1?label:role?role+' '+id:citationDisplay(id,source);
+      sources.append(button);copyLines.push(label);
+    }
+    if(sources.childElementCount)part.append(sources);
+    (i<4?bubble:overflow).append(part);
+  });
+  if(reply.rows.length>4)bubble.append(overflow);
+  const actions=result.querySelector('.message-actions');
+  const page=S.snapshot?'窗口报告':{conclusion:'研判结论',reasoning:'图谱推理',evidence:'日志与文献'}[reply.tab];
+  actions.append(messageButton('查看'+page+' →',()=>showReportTab(reply.tab)),messageButton('复制回答',async()=>{
+    try{await navigator.clipboard.writeText(copyLines.join('\n'));toast('已复制回答及引用信息')}
+    catch{toast('无法访问剪贴板，请选中回答后复制')}
+  }));
+  host.append(user,result);
+  user.scrollIntoView({block:'start'});
+}
+
+function sendChat(suggestion){
+  const input=$('#chat-text'),q=(suggestion||input.value).trim();
+  if(!q||!S.report||S.report.job_id!==S.jobId||!$('#screen-assistant').classList.contains('active'))return;
+  showAnswer(q,materialReply(q));
+  if(!suggestion)input.value='';
+  syncComposer();
+}
+
+function bindChat(){
+  $('#chat-form').onsubmit=e=>{e.preventDefault();sendChat()};
+  $('#chat-text').oninput=syncComposer;
+  $('#chat-text').onkeydown=e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendChat()}
+  };
+  $$('[data-chat-suggest]').forEach(button=>button.onclick=()=>sendChat(button.dataset.chatSuggest));
+  $('#chat-add-material').onclick=()=>useView('upload');
+  $('#chat-open-report').onclick=()=>useView('report');
+  $('#chat-clear').onclick=()=>{
+    if(!confirm('清空当前报告的问答和草稿？原报告将保留。'))return;
+    resetConversation();renderChat();$('#chat-text').focus();
+  };
+  $('#quick-history').onclick=$('#chat-switch').onclick=()=>openPicker('assistant');
+}
 
 const eventState = item => {
   const status=item.status||'UNKNOWN';
@@ -489,16 +1082,21 @@ function renderCommand(){
   const events=(o.recent_jobs||[]).map(item=>({...item,state:eventState(item)}));events.sort((a,b)=>a.state.rank-b.state.rank);
   const firstRun=events.length===0;
   guide.hidden=!firstRun;metrics.hidden=firstRun;layout.hidden=firstRun;
-  $('#command-create').hidden=firstRun; // The guide owns the sole primary new-analysis action.
+  $('#command-create').hidden=firstRun||!can('operator'); // The guide owns the sole primary new-analysis action.
   $('#command-first-viewer').hidden=can('operator');
   if(firstRun)return; // A single actionable guide replaces empty KPIs, table and current event.
   let shown=events;
   if(filter==='attention')shown=events.filter(item=>item.state.rank<3);
   if(filter==='running')shown=events.filter(item=>item.state.tone==='progress');
   if(filter==='completed')shown=events.filter(item=>item.status==='SUCCEEDED');
+  if(filter==='failed')shown=events.filter(item=>item.status==='FAILED');
   if(filter==='attention'&&!shown.length)shown=events.slice(0,8); // never hide completed events in otherwise empty queue
   host.innerHTML=shown.map(item=>`<button type="button" class="command-event" data-command-job="${html(item.job_id)}" aria-label="打开任务 ${html(item.job_id)}"><span class="event-name"><strong>${html(item.fault_name||item.task||item.job_id)}</strong><small title="${html(item.job_id)}">${html(item.job_id)}</small></span><span class="event-status ${item.state.tone}">${html(item.state.label)}</span><span class="event-chevron" aria-hidden="true">→</span></button>`).join('')||`<div class="empty-state"><strong>本筛选条件下没有事件</strong><button type="button" class="btn primary" id="command-empty-create">新建分析 →</button></div>`;
-  if($('#command-empty-create'))$('#command-empty-create').onclick=()=>useView('upload');
+  const emptyButton=$('#command-empty-create');
+  if(emptyButton){
+    emptyButton.textContent='查看全部任务';
+    emptyButton.onclick=()=>{$('#command-filter').value='all';renderCommand()};
+  }
   $$('[data-command-job]').forEach(b=>{
     const item=events.find(x=>x.job_id===b.dataset.commandJob);
     b.onclick=()=>enterEvent(item);
@@ -507,7 +1105,7 @@ function renderCommand(){
   });
   // Do not duplicate the queue's status in three panels. Show details only for a focused/selected event.
   const selected=shown.find(item=>item.job_id===S.selectedEvent);
-  renderSelectedEvent(selected||null);
+  renderSelectedEvent(selected||shown[0]||null);
 }
 function renderSelectedEvent(item){
  const el=$('#command-action-content'),next=$('#command-next-content');if(!el||!next)return;
@@ -549,10 +1147,17 @@ function renderWorkbench(){
    if($('#workbench-create'))$('#workbench-create').onclick=()=>useView('upload');$('#workbench-back').onclick=()=>useView('command');return;
  }
  $('#workbench-job').textContent=report.job_id||S.jobId;
+ if(S.snapshot){
+   host.textContent='窗口序号 '+S.snapshot.index;
+   evidence.textContent='当前任务为窗口诊断。请在报告中核对检测结果、正式候选与快照。';
+   actions.replaceChildren(messageButton('查看窗口报告',()=>useView('report')));
+   context.textContent=S.snapshot.interval;
+   return;
+ }
  const cases=candidates(),proof=findings();const reason=report.analysis?.material_reasoning||{};
  const decisions=(reason.candidates||[]).map(c=>c.multi_hop?.decision||'');const abstain=decisions.some(d=>d.startsWith('ABSTAIN'))||reason.answer_policy?.all_candidates_abstained!==false;
  host.innerHTML=`<div class="section-label">任务状态</div><ol class="case-timeline"><li>上传与预检 <b>完成</b></li><li>证据检索 <b>完成</b></li><li>机理研判 <b>${abstain?'证据不足':'待核验'}</b></li><li>专家核验 <b>待复核</b></li></ol><div class="section-label">故障候选</div>${cases.map(c=>`<div class="fault-chip"><strong>${html(c.fault_name||c.fault_id)}</strong><small>${html(c.fault_id)}</small></div>`).join('')||'<div class="empty">未形成候选</div>'}`;
- const category=e=>{const name=String(e.filename||'').toLowerCase();const id=String(e.evidence_id||'').toUpperCase();if(id.startsWith('L')||/\.(log|csv)$/.test(name))return 'log';if(id.startsWith('R')||/\.(pdf|docx|md|txt)$/.test(name))return 'reference';return 'diagnosis'};
+ const category=e=>{const role={diagnosis_results:'diagnosis',log_reports:'log',references:'reference'}[e.role];if(role)return role;const name=String(e.filename||'').toLowerCase();const id=String(e.evidence_id||'').toUpperCase();if(id.startsWith('L')||/\.(log|csv)$/.test(name))return 'log';if(id.startsWith('R')||/\.(pdf|docx|md|txt)$/.test(name))return 'reference';return 'diagnosis'};
  const cueType={all:'全部证据',diagnosis:'诊断结论',log:'运行日志',reference:'参考文献'};
  const tabs=Object.entries(cueType).map(([type,label])=>`<button type="button" class="evidence-filter ${type==='all'?'active':''}" data-evidence-filter="${type}" aria-pressed="${type==='all'}">${label}</button>`).join('');
  const rows=proof.map((e,i)=>`<article class="evidence-tile" data-evidence-type="${category(e)}"><div class="evidence-meta-line"><strong>${html(e.evidence_id||'证据')}</strong><code title="${html(e.filename||'')}">${html(e.filename||'')}</code><span class="source-locator" title="原文定位">${html(e.locator||'定位待补充')}</span></div><p class="evidence-excerpt">${emphasizeEvidence(e.excerpt||'')}</p><button class="evidence-inspect" type="button" data-evidence-index="${i}" aria-label="查看证据 ${html(e.evidence_id||i)} 的原文定位">查看原文定位 →</button></article>`).join('')||'<div class="empty">暂无可定位的证据片段</div>';
@@ -564,12 +1169,239 @@ function renderWorkbench(){
  });
  $$('[data-evidence-index]').forEach(button=>button.onclick=()=>inspectEvidence(Number(button.dataset.evidenceIndex)));
  const measures=cases.flatMap(c=>c.handling_measures||[]).slice(0,5);
- actions.innerHTML=`<div class="approval-block"><span>当前处置授权</span><strong>未批准自动执行</strong></div><h3>待完成事项</h3><ul class="workbench-todos">${measures.map(m=>`<li><span class="measure-tag">${html(/检查|核对|查看|记录|比对|读取/.test(m.action||'')&&!/重启|切换|复位|卸载|执行|发送指令/.test(m.action||'')?'可立即核验':/重启|切换|复位|卸载|执行|发送指令/.test(m.action||'')?'需审批后执行':'仅供研判')}</span>${html(m.action)}</li>`).join('')||'<li>补充日志或设备规程，完成专家核查。</li>'}</ul><button type="button" class="btn primary" id="workbench-review-open" ${can('reviewer')?'':'hidden'}>进入专家复核 →</button><button type="button" class="btn" id="workbench-report-open">查看决策包 →</button>${can('operator')?'<button type="button" class="btn" id="workbench-supplement">补充材料并新建研判</button>':''}`;
- if($('#workbench-review-open'))$('#workbench-review-open').onclick=()=>useView('review');$('#workbench-report-open').onclick=()=>useView('report');if($('#workbench-supplement'))$('#workbench-supplement').onclick=()=>{useView('upload');$('#mission-task').value='基于任务 '+(S.selectedEvent||S.jobId)+' 追加证据，重新分析故障原因与处置建议';};
+ actions.innerHTML=`<div class="approval-block"><span>当前处置授权</span><strong>未批准自动执行</strong></div><h3>待完成事项</h3><ul class="workbench-todos">${measures.map(m=>`<li><span class="measure-tag">${html(/检查|核对|查看|记录|比对|读取/.test(m.action||'')&&!/重启|切换|复位|卸载|执行|发送指令/.test(m.action||'')?'可立即核验':/重启|切换|复位|卸载|执行|发送指令/.test(m.action||'')?'需审批后执行':'仅供研判')}</span>${html(m.action)}</li>`).join('')||'<li>补充日志或设备规程，完成专家核查。</li>'}</ul><button type="button" class="btn primary" id="workbench-review-open" ${can('reviewer')?'':'hidden'}>进入专家复核 →</button><button type="button" class="btn" id="workbench-ask">追问当前报告</button><button type="button" class="btn" id="workbench-report-open">查看决策报告 →</button>${can('operator')?'<button type="button" class="btn" id="workbench-supplement">补充材料并新建研判</button>':''}`;
+ if($('#workbench-review-open'))$('#workbench-review-open').onclick=()=>useView('review');$('#workbench-report-open').onclick=()=>useView('report');$('#workbench-ask').onclick=()=>useView('assistant');if($('#workbench-supplement'))$('#workbench-supplement').onclick=()=>{
+   if(S.busy)return toast('请等待当前分析结束');
+   if(fileList().length||$('#mission-task').value!==$('#mission-task').defaultValue||$('#mission-scope').value){
+     if(!confirm('新建补充研判会清空当前输入和附件。请重新添加本次要使用的材料。'))return;
+     S.files={diagnosis_results:[],log_reports:[],references:[]};$('#mission-scope').value='';
+   }
+   useView('upload');$('#mission-task').value='基于任务 '+(S.selectedEvent||S.jobId)+' 追加证据，重新分析故障原因与处置建议';$('#mission-task').dispatchEvent(new Event('input'));};
 }
-function showReportTab(tab){S.reportTab=tab;$$('[data-report-tab]').forEach(b=>b.classList.toggle('active',b.dataset.reportTab===tab));useView('report')}
+function showReportTab(tab){
+  S.reportTab=tab;
+  if($('#screen-report').classList.contains('active'))renderReport();
+  else {
+    useView('report');
+    const active=$('[data-report-tab][aria-selected="true"]');
+    if(active&&S.report){
+      active.focus({preventScroll:true});
+      active.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  }
+}
 
-async function loadHistory(){const host=$('#history-items');try{const items=(await api('/v1/platform/overview?limit=60')).recent_jobs||[];host.innerHTML=items.map(i=>`<button type="button" class="history-item" data-history-job="${html(i.job_id)}"><div><strong>${html(i.task||i.job_id)}</strong><span>${html(i.job_id)} · ${html(i.artifact_kind||'分析任务')}</span></div><span>${html(statusZH[i.status]||i.status)}</span></button>`).join('')||'<div class="panel empty">还没有历史任务。</div>';$$('[data-history-job]').forEach(b=>b.onclick=async()=>{try{await openJob(b.dataset.historyJob)}catch(e){toast('报告不可用：'+e.message)}})}catch(e){host.textContent='读取失败：'+e.message}}
+function bindReportTabs(){
+  const tabs=$$('[data-report-tab]');
+  tabs.forEach((button,index)=>{
+    button.onclick=()=>showReportTab(button.dataset.reportTab);
+    button.onkeydown=event=>{
+      const next={
+        ArrowLeft:(index+tabs.length-1)%tabs.length,
+        ArrowRight:(index+1)%tabs.length,
+        Home:0,End:tabs.length-1
+      }[event.key];
+      if(!Number.isInteger(next)||event.altKey||event.ctrlKey||event.metaKey)return;
+      event.preventDefault();
+      const target=tabs[next];
+      showReportTab(target.dataset.reportTab);
+      target.focus();
+    };
+  });
+  $('#report-ask').onclick=()=>useView('assistant');
+}
+
+
+// Recent tasks come from the authenticated overview. Picking a job never starts a run.
+const recentLists={
+  archive:{version:0,items:[]},
+  picker:{version:0,items:[],destination:'report'}
+};
+
+function clearTaskLists(){
+  if($('#task-picker').open)$('#task-picker').close();
+  for(const [name,list] of Object.entries(recentLists)){
+    list.version++;list.items=[];
+    $('#'+name+'-query').value='';
+  }
+  $('#picker-results').replaceChildren();
+  $('#picker-status').textContent='';
+  $('#archive-status').value='all';
+  $('#archive-count').textContent='';
+}
+
+function taskMatches(item,status,query){
+  if(status==='completed'&&item.status!=='SUCCEEDED')return false;
+  if(status==='running'&&!['QUEUED','RUNNING'].includes(item.status))return false;
+  if(status==='failed'&&item.status!=='FAILED')return false;
+  const state=eventState(item);
+  if(status==='attention'&&state.rank>=3)return false;
+  const haystack=[item.job_id,item.task,item.fault_name,item.candidate,state.label].join(' ').toLowerCase();
+  return query.toLowerCase().trim().split(/\s+/).every(word=>haystack.includes(word));
+}
+
+function renderTaskList(name){
+  const picker=name==='picker',list=recentLists[name];
+  const host=$(picker?'#picker-results':'#history-items');
+  const status=picker?(list.destination==='assistant'?'completed':'all'):$('#archive-status').value;
+  const query=$('#'+name+'-query').value;
+  const items=list.items.filter(item=>taskMatches(item,status,query));
+  $(picker?'#picker-status':'#archive-count').textContent='最近 '+list.items.length+' 项中匹配 '+items.length+' 项';
+  host.replaceChildren();
+  if(!items.length){
+    const empty=document.createElement('p');empty.className='empty';
+    empty.textContent=query?'没有匹配项，请调整关键词。':status==='completed'?'暂无可供追问的已完成报告。':'当前筛选下没有任务。';
+    host.append(empty);return;
+  }
+  for(const item of items){
+    const row=document.createElement('button'),state=eventState(item);
+    row.type='button';row.className='history-item';
+    row.dataset.historyJob=item.job_id;
+    const date=new Date(item.created_at);
+    const when=Number.isFinite(+date)?date.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+    const title=item.fault_name||item.task||item.candidate||item.job_id;
+    row.innerHTML=`<div><strong>${html(title)}</strong><span>${html([when,item.job_id].filter(Boolean).join(' · '))}</span></div><span class="event-status ${state.tone}">${html(state.label)}</span>`;
+    row.onclick=async()=>{
+      const destination=picker?list.destination:'report';
+      if(picker)$('#task-picker').close();
+      if(destination==='tools'||item.status!=='SUCCEEDED'){
+        S.overview={...S.overview,recent_jobs:list.items};
+        if(destination==='tools'){
+          focusTask(item.job_id);useView('tools');
+          if(item.status==='SUCCEEDED')openJob(item.job_id,'restore').catch(()=>toast('该任务的报告暂时无法读取'));
+        }else enterEvent(item);
+        return;
+      }
+      const identity=S.identity;
+      row.disabled=true;
+      try{await openJob(item.job_id,destination)}
+      catch(error){if(identity===S.identity)toast('无法打开该报告：'+error.message)}
+      finally{row.disabled=false}
+    };
+    host.append(row);
+  }
+}
+
+async function loadTaskList(name){
+  const picker=name==='picker',list=recentLists[name],version=++list.version;
+  const host=$(picker?'#picker-results':'#history-items');
+  const count=$(picker?'#picker-status':'#archive-count');
+  list.items=[];host.replaceChildren();count.textContent='读取最近任务…';
+  try{
+    const overview=await api('/v1/platform/overview?limit=100');
+    if(list.version!==version)return;
+    list.items=overview.recent_jobs||[];
+    renderTaskList(name);
+  }catch(error){
+    if(list.version!==version)return;
+    count.textContent='任务读取失败：'+error.message;
+    host.append(messageButton('重新加载',()=>loadTaskList(name)));
+  }
+}
+function loadHistory(){return loadTaskList('archive')}
+
+function openPicker(destination='report'){
+  if(!can('viewer')||$('dialog[open]'))return;
+  recentLists.picker.destination=destination;
+  $('#picker-title').textContent=destination==='assistant'?'选择已完成的报告':destination==='tools'?'选择工具任务':'搜索任务';
+  $('#picker-query').value='';
+  $('#task-picker').showModal();$('#picker-query').focus();
+  loadTaskList('picker');
+}
+
+function setMobileNavigation(open){
+  $('#sidebar').classList.toggle('mobile-open',open);
+  $('.nav-shade').hidden=!open;
+  $('#mobile-nav').setAttribute('aria-expanded',String(open));
+  if(open)$('#nav .nav-link.active')?.focus();
+}
+
+// Load work-only modules on demand. The standalone server has no simulation service.
+const workPanels={
+  tools:()=>import('./mission_tools.js').then(m=>m.mountTools),
+  plugins:()=>import('./mission_plugins.js').then(m=>m.mountPlugins),
+  live:()=>import('./mission_live.js').then(m=>m.mountLive)
+};
+let disposePanel, panelVersion=0;
+function releasePanel(){
+  ++panelVersion;
+  disposePanel?.();disposePanel=null;
+  for(const name of Object.keys(workPanels))$('#'+name+'-host').replaceChildren();
+}
+function workEnabled(view){
+  return view==='upload'||view==='tools'||
+    (document.body.dataset.extensions==='enabled'&&['plugins','live'].includes(view));
+}
+async function syncMode(view){
+  releasePanel();
+  const work=workEnabled(view);
+  $('#work-actions').hidden=!work;
+  for(const button of $$('[data-mode]')){
+    button.setAttribute('aria-pressed',String(button.dataset.mode==='chat'?view==='assistant':work));
+  }
+  for(const button of $$('[data-work]')){
+    button.hidden=!workEnabled(button.dataset.work);
+    button.setAttribute('aria-pressed',String(button.dataset.work===view));
+  }
+  if(!work||view==='upload'||!can('operator'))return;
+  const version=panelVersion,identity=S.identity,host=$('#'+view+'-host');
+  const current=()=>version===panelVersion&&identity===S.identity&&can('operator');
+  host.textContent='正在打开工作区…';
+  try{
+    const mount=await workPanels[view]();
+    if(!current())return;
+    host.replaceChildren();
+    disposePanel=mount({host,api,current,jobId:S.jobId,
+      chooseJob:()=>{if(current())openPicker('tools')},
+      openJob:async (id,requested)=>{
+        if(!current()||!id)return;
+        const report=await openJob(id,'report',current,requested);
+        if(!report)throw new Error('任务已切换，请重新选择报告');
+      }
+    });
+  }catch{
+    if(!current())return;
+    host.textContent='未能加载此工具。';
+    host.append(messageButton('重试',()=>syncMode(view)));
+  }
+}
+function bindModes(){
+  $('[data-mode="chat"]').onclick=()=>useView('assistant');
+  $('[data-mode="work"]').onclick=()=>useView('upload');
+  for(const button of $$('[data-work]'))button.onclick=()=>useView(button.dataset.work);
+}
+
+function bindNavigation(){
+  $$('.nav-link[data-route]').forEach(b=>b.onclick=()=>useView(b.dataset.route));
+  $('#mobile-nav').onclick=()=>setMobileNavigation(true);
+  $('.nav-shade').onclick=()=>setMobileNavigation(false);
+  $('#archive-query').oninput=$('#archive-status').onchange=()=>renderTaskList('archive');
+  $('#task-search').onclick=()=>openPicker();
+  $('#picker-close').onclick=()=>$('#task-picker').close();
+  $('#picker-query').oninput=()=>renderTaskList('picker');
+  $('#task-picker').onkeydown=e=>{
+    if(e.isComposing)return;
+    const rows=$$('#picker-results button');
+    if(!rows.length)return;
+    const i=rows.indexOf(e.target);
+    if(e.key==='Enter'&&e.target.id==='picker-query'){e.preventDefault();rows[0].click()}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();
+      const next=e.key==='ArrowDown'?i+1:i-1;
+      if(next<0||next>=rows.length)$('#picker-query').focus();else rows[next].focus();
+    }
+  };
+  document.addEventListener('keydown',e=>{
+    if(e.isComposing||$('dialog[open]'))return;
+    if(e.key==='Escape'&&$('#sidebar').classList.contains('mobile-open')){
+      setMobileNavigation(false);$('#mobile-nav').focus();
+    }
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&can('viewer')){
+      e.preventDefault();openPicker();
+    }
+  });
+}
+
 function graphSvg(nodes,edges,focusedId=''){const pos={FAULT_MODE:[120,163],COMPONENT:[120,68],FAILURE_MECHANISM:[360,68],SYMPTOM:[605,68],VERIFICATION:[605,259],ACTION:[365,259],CONDITION:[845,259]};
   const visible=nodes.filter(n=>pos[n.entity_type]);
   const box=new Set(visible.map(n=>n.id));
@@ -592,21 +1424,81 @@ function renderGraph(){const data=S.graph;if(!data)return;const domain=$('#graph
   $$('[data-focus-edge]').forEach(b=>b.onclick=()=>{S.graphEdgeId=b.dataset.focusEdge;renderGraph();$('#graph-detail').scrollIntoView({behavior:'smooth',block:'nearest'})});
 }
 async function loadGraph(){if(S.graph){renderGraph();return}try{const data=await api('/v1/platform/knowledge/public-seed');if(data.graph_kind!=='UNREVIEWED_PUBLIC_REFERENCE_SEED'||data.is_flight_qualified!==false)throw new Error('图谱来源与审核状态不符合预期');S.graph=data;renderGraph()}catch(e){$('#graph-detail').textContent='读取知识图谱失败：'+e.message}}
-async function loadExpert(){if(!can('reviewer'))return;try{S.expert=await api('/v1/platform/material-knowledge/review-session');$('#expert-status').textContent=S.expert.authenticated?'已登录：'+S.expert.reviewer:'专家未登录';$('#expert-login-panel').hidden=S.authMode==='accounts';$('#expert-credential').disabled=S.expert.authenticated;$('#expert-login').hidden=S.expert.authenticated;$('#expert-logout').hidden=!S.expert.authenticated||S.authMode==='accounts';$('#review-queue').hidden=!S.expert.authenticated;if(S.expert.authenticated){await loadReviewQueue();await renderReview()}else $('#review-form-box').innerHTML='<div class="empty">请先登录专家身份。</div>'}catch(e){$('#expert-status').textContent='专家会话不可用';$('#review-queue').hidden=true;$('#review-form-box').textContent=e.message}}
+async function loadExpert(){
+  if(!can('reviewer'))return;
+  const identity=S.identity, view=panelVersion;
+  const valid=()=>identity===S.identity&&view===panelVersion;
+  $('#review-form-box').replaceChildren();
+  $('#review-queue-items').replaceChildren();
+  try{
+    const expert=await api('/v1/platform/material-knowledge/review-session');
+    if(!valid())return;
+    S.expert=expert;
+    $('#expert-status').textContent=expert.authenticated?'已登录：'+expert.reviewer:'专家未登录';
+    $('#expert-login-panel').hidden=S.authMode==='accounts';
+    $('#expert-credential').disabled=expert.authenticated;
+    $('#expert-login').hidden=expert.authenticated;
+    $('#expert-logout').hidden=!expert.authenticated||S.authMode==='accounts';
+    $('#review-queue').hidden=!expert.authenticated;
+    if(expert.authenticated)await Promise.all([loadReviewQueue(),renderReview()]);
+    else $('#review-form-box').textContent='请先登录专家身份。';
+  }catch(e){
+    if(!valid())return;
+    $('#expert-status').textContent='专家会话不可用';
+    $('#review-queue').hidden=true;
+    $('#review-form-box').textContent=e.message;
+  }
+}
 async function loadReviewQueue(){
-  const host=$('#review-queue-items');
+  const host=$('#review-queue-items'),expert=S.expert,view=panelVersion;
+  const valid=()=>expert===S.expert&&view===panelVersion;
   try{const data=await api('/v1/platform/material-knowledge/report-reviews?limit=40');
+    if(!valid())return;
     host.innerHTML=(data.items||[]).map(x=>`<button class="history-item" data-review-job="${html(x.job_id)}" type="button"><strong>${html(x.job_id)}</strong><span>${html(statusZH[x.status]||x.status)} · ${html(x.reviewed_count||0)}/${html(x.total_count||0)}</span></button>`).join('')||'<div class="empty">暂无待复核报告。</div>';
-    $$('[data-review-job]').forEach(b=>b.onclick=()=>{remember(b.dataset.reviewJob);renderReview()});
-  }catch(e){host.textContent='无法载入待办：'+e.message}
+    $$('[data-review-job]').forEach(b=>b.onclick=()=>{const id=b.dataset.reviewJob;if(id!==S.jobId){focusTask(id);openJob(id,'review').catch(()=>toast('未能同步决策报告'))}renderReview()});
+  }catch(e){if(valid())host.textContent='无法载入待办：'+e.message}
 }
 
 async function expertLogin(){const credential=$('#expert-credential').value;if(!credential)return toast('请输入专家凭据');try{await api('/v1/platform/material-knowledge/review-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})});$('#expert-credential').value='';await loadExpert();toast('专家登录成功')}catch(e){toast('登录失败：'+e.message)}}
 async function expertLogout(){try{await api('/v1/platform/material-knowledge/review-session',{method:'DELETE',expertWrite:true});S.expert=null;await loadExpert()}catch(e){toast(e.message)}}
-async function renderReview(){const host=$('#review-form-box');if(!S.jobId){host.innerHTML='<div class="empty">请从任务记录选择需要复核的报告。</div>';return}
-  try{const detail=await api(`/v1/platform/material-knowledge/report-reviews/${qs(S.jobId)}`);host.innerHTML=`<h2>${html(S.jobId)} · ${html(statusZH[detail.status]||detail.status)}</h2>${(detail.candidates||[]).map((c,i)=>`<form class="review-candidate" data-review-fault="${html(c.fault_id)}"><h3>${html(c.fault_name||c.fault_id)}</h3><div class="field"><label for="review-choice-${i}">复核意见</label><select id="review-choice-${i}" name="decision"><option value="EVIDENCE_INSUFFICIENT">证据不足</option><option value="FOLLOW_UP_HYPOTHESIS">支持继续排查</option><option value="NOT_SUPPORTED">不支持候选</option></select></div><div class="field"><label for="review-evidence-${i}">独立核验依据</label><input id="review-evidence-${i}" name="evidence_ref" placeholder="文献编号、检查单或任务记录" /></div><div class="field"><label for="review-note-${i}">复核说明</label><textarea id="review-note-${i}" name="note" rows="3" required minlength="8" placeholder="填写至少 8 个字的具体意见"></textarea></div><button class="btn primary" type="submit">保存复核记录</button></form>`).join('')}`;
-  $$('[data-review-fault]').forEach(f=>f.onsubmit=async e=>{e.preventDefault();const form=new FormData(f);const body={fault_id:f.dataset.reviewFault,decision:form.get('decision'),evidence_ref:String(form.get('evidence_ref')||''),note:String(form.get('note')||''),report_sha256:detail.report_sha256,expected_revision:detail.revision};try{await api(`/v1/platform/material-knowledge/report-reviews/${qs(S.jobId)}/decisions`,{method:'POST',expertWrite:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});toast('已记录复核意见');await loadReviewQueue();await renderReview()}catch(err){toast('保存失败：'+err.message)}})
-  }catch(e){host.textContent='无法载入报告复核：'+e.message}}
+let reviewRequest=0;
+async function renderReview(){
+  const host=$('#review-form-box'),jobId=S.jobId,expert=S.expert,view=panelVersion;
+  const request=++reviewRequest;
+  const valid=()=>request===reviewRequest&&jobId===S.jobId&&expert===S.expert&&view===panelVersion;
+  if(!jobId||S.snapshot){
+    host.textContent='请从待复核列表选择一份材料分析报告。';
+    return;
+  }
+  host.textContent='正在读取复核事项…';
+  const path=`/v1/platform/material-knowledge/report-reviews/${qs(jobId)}`;
+  try{
+    const detail=await api(path);
+    if(!valid())return;
+    if(detail.job_id!==jobId)throw new Error('报告与所选任务不一致');
+    host.innerHTML=`<h2>${html(jobId)} · ${html(statusZH[detail.status]||detail.status)}</h2>${(detail.candidates||[]).map((c,i)=>`<form class="review-candidate" data-review-fault="${html(c.fault_id)}"><h3>${html(c.fault_name||c.fault_id)}</h3><div class="field"><label for="review-choice-${i}">复核意见</label><select id="review-choice-${i}" name="decision"><option value="EVIDENCE_INSUFFICIENT">证据不足</option><option value="FOLLOW_UP_HYPOTHESIS">支持继续排查</option><option value="NOT_SUPPORTED">不支持候选</option></select></div><div class="field"><label for="review-evidence-${i}">独立核验依据</label><input id="review-evidence-${i}" name="evidence_ref" placeholder="文献编号、检查单或任务记录" /></div><div class="field"><label for="review-note-${i}">复核说明</label><textarea id="review-note-${i}" name="note" rows="3" required minlength="8" placeholder="填写至少 8 个字的具体意见"></textarea></div><button class="btn primary" type="submit">保存复核记录</button></form>`).join('')}`;
+    $$('[data-review-fault]').forEach(f=>f.onsubmit=async e=>{
+      e.preventDefault();
+      const submit=f.querySelector('button[type=submit]');
+      if(!valid()||submit.disabled)return;
+      const form=new FormData(f);
+      const body={
+        fault_id:f.dataset.reviewFault,decision:form.get('decision'),
+        evidence_ref:String(form.get('evidence_ref')||''),note:String(form.get('note')||''),
+        report_sha256:detail.report_sha256,expected_revision:detail.revision
+      };
+      submit.disabled=true;
+      try{
+        await api(path+'/decisions',{method:'POST',expertWrite:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        if(!valid())return;
+        toast('已记录复核意见');
+        await Promise.all([loadReviewQueue(),renderReview()]);
+      }catch(err){
+        if(valid()){submit.disabled=false;toast('保存失败：'+err.message)}
+      }
+    });
+  }catch(e){if(valid())host.textContent='无法载入报告复核：'+e.message}
+}
 async function runGraphBuild(){if(!S.expert?.authenticated){await loadExpert();if(!S.expert?.authenticated)return toast('需要专家身份才能构建候选图谱')};const files=[...$('#graph-build-files').files],scope=$('#graph-build-scope').value.trim();if(!scope||files.length===0)return toast('请填写设备构型并选择参考文献');if(files.length>8)return toast('最多 8 份文献');const body=new FormData();for(const file of files)body.append('reference_files',file,file.name);body.append('equipment_scope',scope);body.append('max_chunks',String($('#graph-build-chunks').value||6));$('#graph-build-run').disabled=true;$('#graph-build-status').textContent='正在抽取候选实体与关系…';
   try{
     const res=await api('/v1/platform/material-knowledge/graph/build',{method:'POST',expertWrite:true,body});
@@ -665,27 +1557,31 @@ async function saveLLM(e){
 }
 async function testLLM(){const body={enabled:true,provider:$('#llm-provider').value,base_url:$('#llm-url').value.trim(),model:$('#llm-model').value.trim(),api_key:$('#llm-key').value||null};$('#llm-result').textContent='正在检测模型…';try{const data=await api('/v1/platform/settings/llm/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});$('#llm-result').textContent=JSON.stringify(data).slice(0,1200)}catch(e){$('#llm-result').textContent='检测失败：'+e.message}}
 function bind(){
-  welcomeMarkup=$('#assistant-welcome')?.outerHTML||'';
-  $('#conversation').addEventListener('click',e=>{const button=e.target.closest('[data-chat-suggest]');if(button){$('#chat-text').value=button.dataset.chatSuggest;sendChat()}});
+  bindChat();
   let pTheme='light',pFont='standard';try{pTheme=localStorage.getItem('astrograph-mission-theme-v1')||pTheme;pFont=localStorage.getItem('astrograph-mission-size-v1')||pFont}catch{}applyTheme(pTheme);applySize(pFont);
   $('#theme-select').onchange=e=>applyTheme(e.target.value);$('#font-select').onchange=e=>applySize(e.target.value);window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change',()=>{if($('#theme-select').value==='system')applyTheme('system')});
-  $$('.nav-link').forEach(b=>b.onclick=()=>useView(b.dataset.route));$('#mobile-nav').onclick=()=>$('#sidebar').classList.toggle('mobile-open');
+  bindNavigation();bindModes();
   $('#identity-trigger').onclick=()=>{if(S.authMode==='accounts'){if(S.identity)$('#identity-modal').showModal();else $('#account-modal').showModal()}else $('#identity-modal').showModal()};$('#identity-login').onclick=loginToken;$('#identity-logout').onclick=clearToken;$('#account-form').onsubmit=accountLogin;
-  $('#command-first-create').onclick=()=>useView('upload');$('#command-first-demo').onclick=()=>{useView('upload');$('#demo-cards').scrollIntoView({block:'center'});};$('#command-refresh').onclick=loadCommand;$('#command-filter').onchange=renderCommand;$('#command-create').onclick=()=>useView('upload');$('#command-open-history').onclick=()=>useView('history');$('#command-open-review').onclick=()=>useView('review');$('#workbench-open-report').onclick=()=>useView('report');$('#identity-open-users').onclick=()=>{if($('#identity-modal').open)$('#identity-modal').close();useView('users')};
-  $('#chat-form').onsubmit=e=>{e.preventDefault();sendChat()};$('#chat-text').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendChat()}};
-  $('#chat-add-material').onclick=()=>useView('upload');$('#chat-open-report').onclick=()=>useView('report');
+  $('#command-first-create').onclick=()=>useView('upload');$('#command-first-demo').onclick=()=>{useView('upload');$('#demo-modal').showModal();loadDemos()};$('#command-refresh').onclick=loadCommand;$('#command-filter').onchange=renderCommand;$('#command-create').onclick=()=>useView('upload');$('#command-open-history').onclick=()=>useView('history');$('#command-open-review').onclick=()=>useView('review');$('#workbench-open-report').onclick=()=>useView('report');$('#identity-open-users').onclick=()=>{if($('#identity-modal').open)$('#identity-modal').close();useView('users')};
   $('#analysis-thinking-toggle').onclick=()=>{const body=$('#analysis-thinking-body'),expanded=!body.hidden;body.hidden=expanded;$('#analysis-thinking-toggle').setAttribute('aria-expanded',String(!expanded))};
-  $('#analysis-attach-toggle').onclick=e=>{e.stopPropagation();const menu=$('#analysis-attach-menu'),open=!menu.hidden;menu.hidden=open;$('#analysis-attach-toggle').setAttribute('aria-expanded',String(!open))};
-  $('#analysis-engine-toggle').onclick=e=>{e.stopPropagation();const menu=$('#analysis-engine-menu'),open=!menu.hidden;menu.hidden=open;$('#analysis-engine-toggle').setAttribute('aria-expanded',String(!open));if(!open&&!S.analysisEngines.length)loadAnalysisEngines()};
-  $('#analysis-attach-menu').onclick=e=>e.stopPropagation();$('#analysis-engine-menu').onclick=e=>e.stopPropagation();document.addEventListener('click',()=>{const attach=$('#analysis-attach-menu');if(attach&&!attach.hidden){attach.hidden=true;$('#analysis-attach-toggle').setAttribute('aria-expanded','false')}const engines=$('#analysis-engine-menu');if(engines&&!engines.hidden){engines.hidden=true;$('#analysis-engine-toggle').setAttribute('aria-expanded','false')}});
-  $('#mission-diagnosis').onchange=e=>setFiles('diagnosis_results',e.target.files);$('#mission-logs').onchange=e=>setFiles('log_reports',e.target.files);$('#mission-references').onchange=e=>setFiles('references',e.target.files);
-  for(const id of ['mission-task','mission-scope'])$('#'+id).addEventListener('input',()=>{S.uploadRevision++;clearTimeout(S.autoTimer);S.preflight=null;S.preflightId='';$('#mission-start').disabled=true;$('#preflight-results').textContent='';$('#upload-state').textContent='材料信息已更改，准备重新校验输入。';schedulePreflight()});
-  $('#quick-demo').onclick=()=>{$('#demo-modal').showModal();loadDemos()};$('#quick-history').onclick=()=>useView('history');$('#quick-resume').onclick=async()=>{if(S.jobId){try{await openJob(S.jobId)}catch(e){toast('无法继续任务：'+e.message)}}else useView('history')};
+  bindAnalysisInputs();
+  $('#analysis-engine-toggle').onclick=event=>{
+    event.stopPropagation();
+    const menu=$('#analysis-engine-menu');
+    menu.hidden=!menu.hidden;
+    $('#analysis-engine-toggle').setAttribute('aria-expanded',String(!menu.hidden));
+  };
+  $('#analysis-engine-menu').onclick=event=>event.stopPropagation();
+  $('.analysis-engine-control').onkeydown=event=>{
+    if(event.key==='Escape'){closeEngineMenu();$('#analysis-engine-toggle').focus()}
+  };
+  document.addEventListener('click',closeEngineMenu);
   $('#open-demo').onclick=()=>{$('#demo-modal').showModal();loadDemos()};$('#mission-preflight').onclick=preflight;$('#mission-start').onclick=startJob;
-  $$('[data-report-tab]').forEach(b=>b.onclick=()=>{S.reportTab=b.dataset.reportTab;$$('[data-report-tab]').forEach(x=>x.classList.toggle('active',x===b));renderReport()});$('#report-review-jump').onclick=()=>useView('review');$('#report-export-json').onclick=()=>exportReport('json');$('#report-export-md').onclick=()=>exportReport('md');
+  bindReportTabs();
+  $('#report-review-jump').onclick=()=>useView('review');$('#report-export-json').onclick=()=>exportReport('json');$('#report-export-md').onclick=()=>exportReport('md');
   $('#refresh-history').onclick=loadHistory;$('#graph-search').oninput=renderGraph;$('#graph-domain').onchange=renderGraph;$('#graph-evidence').onchange=renderGraph;
   $('#knowledge-review-refresh').onclick=loadKnowledgeReview;$$('[data-knowledge-tab]').forEach(b=>b.onclick=()=>{S.knowledgeTab=b.dataset.knowledgeTab;$$('[data-knowledge-tab]').forEach(x=>x.classList.toggle('active',x===b));loadKnowledgeReview()});$('#graph-knowledge-review-link').onclick=()=>useView('knowledge-review');$('#users-refresh').onclick=loadUsers;$('#users-create-form').onsubmit=createUser;$('#evidence-detail-close').onclick=()=>$('#evidence-detail').close();$('#service-status-open').onclick=openServiceStatus;$('#service-close').onclick=()=>$('#service-modal').close();$('#service-probe').onclick=probeServices;$('#expert-login').onclick=expertLogin;$('#expert-logout').onclick=expertLogout;$('#graph-build-run').onclick=runGraphBuild;$('#llm-persist').onchange=e=>$('#llm-profile-name-field').hidden=!e.target.checked;$('#llm-form').onsubmit=saveLLM;$('#llm-test').onclick=testLLM;$('#engine-form').onsubmit=saveEngine;$('#engine-probe').onclick=probeEngine;
-  window.addEventListener('hashchange',()=>{const route=location.hash.slice(1);if($('#screen-'+route))useView(route)});
+  window.addEventListener('hashchange',()=>{const route=location.hash.slice(1);if(document.getElementById('screen-'+route))useView(route)});
 }
 async function main(){bind();
   try{const cfg=await api('/v1/platform/auth/status');S.authMode=cfg.mode||'local';
@@ -699,9 +1595,9 @@ async function main(){bind();
     }
   }catch{}
   await refreshIdentity();try{if(['local','disabled'].includes(S.identity?.mode))S.jobId=localStorage.getItem('astrograph-mission-job-id')||'';else localStorage.removeItem('astrograph-mission-job-id')}catch{}
-  const route=location.hash.slice(1);if($('#screen-'+route))useView(route);else useView('command');
+  const route=location.hash.slice(1);if(document.getElementById('screen-'+route))useView(route);else useView('command');
   const incomingJob=new URLSearchParams(location.search).get('job');
   if(incomingJob&&S.identity){try{await loadCommand();let item=S.overview?.recent_jobs?.find(x=>x.job_id===incomingJob);if(!item){const job=await api(`/v1/platform/jobs/${qs(incomingJob)}`);item={...job,job_id:incomingJob};if(S.overview)S.overview.recent_jobs.push(item)}enterEvent(item)}catch(e){toast('事件读取失败：'+e.message)}}
-  if(S.identity&&S.jobId){try{S.report=await api(`/v1/platform/jobs/${qs(S.jobId)}/report`);renderReport();renderWorkbench()}catch{S.report=null}}
+  if(!incomingJob&&S.identity&&S.jobId){try{await openJob(S.jobId,'restore')}catch{ /* The saved job may still be running. */ }}
 }
 main();

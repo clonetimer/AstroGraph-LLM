@@ -102,6 +102,7 @@ def test_real_http_result_workspace_graph_preserves_formal_authority(live_platfo
         page = context.new_page()
         page.goto(base_url + "/platform/legacy", wait_until="networkidle")
         page.locator('[data-view="new"]').click()
+        page.locator("#input-flow").select_option("legacy")
         page.locator("#file-input").set_input_files(_public_case_files(tmp_path))
         page.locator("#preflight-btn").click()
         page.locator("#start-btn").wait_for(state="visible", timeout=30_000)

@@ -945,6 +945,7 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
         allowed = {
             "mission_console.css": "text/css",
             "mission_console.js": "application/javascript",
+            "mission_tools.js": "application/javascript",
             "mission_demo_cases.json": "application/json",
             "home.css": "text/css",
             "home.js": "application/javascript",

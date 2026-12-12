@@ -5,39 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <title>AstroGraph · 智能故障分析</title>
-  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261012-analysis-engines" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-workspace" />
 </head>
 <body data-theme="dark" data-size="standard">
   <div class="layout" id="layout">
     <aside class="sidebar" id="sidebar" aria-label="主导航">
-      <div class="brand"><div class="brand-symbol">✧</div><div><strong>AstroGraph</strong><span>航天故障智能分析</span></div></div>
+      <div class="brand"><div class="brand-symbol" aria-hidden="true">
+        <svg viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="10" stroke="currentColor" stroke-width="1.9"/><ellipse cx="18" cy="18" rx="18" ry="5.7" transform="rotate(-36 18 18)" stroke="currentColor" stroke-width="1.7"/><circle cx="26.7" cy="12" r="3.3" fill="currentColor"/></svg>
+      </div><div><strong>AstroGraph</strong><span>卫星故障诊断</span></div></div>
       <nav class="nav" id="nav">
-        <a class="nav-link" href="/platform/home"><span aria-hidden="true">↗</span>首页大屏</a>
-        <div class="nav-caption">任务操作</div>
-        <button class="nav-link active" data-route="command" type="button"><span>▤</span>事件中心</button>
-        <button class="nav-link" data-route="upload" type="button" data-min-role="operator"><span>＋</span>新建分析</button>
-        <button class="nav-link" data-route="workbench" type="button"><span>◫</span>事件研判</button>
-        <button class="nav-link" data-route="review" type="button" data-min-role="reviewer"><span>✓</span>审校待办</button>
-        <button class="nav-link" data-route="report" type="button"><span>▤</span>决策包</button>
-        <div class="nav-caption">证据与知识</div>
-        <button class="nav-link" data-route="graph" type="button"><span>◇</span>知识图谱</button>
-        <details class="nav-secondary" id="nav-secondary">
-          <summary>更多工具</summary>
-          <button class="nav-link" data-route="assistant" type="button"><span>✦</span>证据问答</button>
-          <button class="nav-link" data-route="history" type="button"><span>◷</span>任务档案</button>
-          <button class="nav-link" data-route="graph-build" type="button" data-min-role="reviewer"><span>⌘</span>文献建图</button>
-          <button class="nav-link" data-route="knowledge-review" type="button" data-min-role="reviewer"><span>◈</span>知识审核</button>
-        </details>
+        <div class="nav-caption">诊断工作台</div>
+        <button class="nav-link active" data-route="command" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5h7v6H3zM14 5h7v10h-7zM3 15h7v5H3zM14 19h7"/></svg>事件中心</button>
+        <button class="nav-link" data-route="upload" type="button" data-min-role="operator"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 5v14M5 12h14"/></svg>新建分析</button>
+        <button class="nav-link" data-route="workbench" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5v14h18M5 12h3l2-5 4 10 2-5h5"/></svg>事件研判</button>
+        <button class="nav-link" data-route="report" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M14 3H5v18h14V8l-5-5ZM14 3v5h5M9 12h6m-6 4h5"/></svg>决策报告</button>
+        <button class="nav-link" data-route="assistant" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M4 4h16v13H10l-5 4v-4H4ZM8 9h8m-8 4h5"/></svg>证据问答</button>
+        <button class="nav-link" data-route="history" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>任务档案</button>
+        <div class="nav-caption">知识与复核</div>
+        <button class="nav-link" data-route="graph" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM5 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 15l4-7m4 0 4 7M8 18h8"/></svg>知识图谱</button>
+        <div id="nav-secondary" data-min-role="reviewer">
+        <button class="nav-link" data-route="review" type="button" data-min-role="reviewer"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M5 5h14v16H5zM9 3h6v4H9zm0 11 2 2 5-5"/></svg>待复核事项</button>
+        <button class="nav-link" data-route="graph-build" type="button" data-min-role="reviewer"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 6Q8 3 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1v14"/></svg>文献建图</button>
+        <button class="nav-link" data-route="knowledge-review" type="button" data-min-role="reviewer"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 3l8 3v5q0 6-8 10-8-4-8-10V6zM9 12l2 2 4-4"/></svg>知识审核</button>
+        </div>
         <div class="nav-caption" id="nav-admin-label" data-min-role="admin">平台管理</div>
-        <button class="nav-link" data-route="users" type="button" data-min-role="admin" data-account-only="true"><span>♙</span>人员与访问</button>
-        <button class="nav-link" data-route="settings" type="button" data-min-role="admin"><span>⚙</span>模型与引擎</button>
+        <button class="nav-link" data-route="users" type="button" data-min-role="admin" data-account-only="true"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21v-2a7 5 0 0 1 14 0v2M16 4a4 4 0 0 1 0 7m2 3q4 1 4 6"/></svg>人员与访问</button>
+        <button class="nav-link" data-route="settings" type="button" data-min-role="admin"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M12 7a2 2 0 1 0-4 0 2 2 0 0 0 4 0ZM17 17a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z"/></svg>模型与引擎</button>
+        <a class="nav-link" href="/platform/home"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M8 13l8-6m-5 0h5v5"/></svg>首页大屏</a>
       </nav>
       <div class="sidebar-bottom"><span class="status-dot" id="connection-light"></span><span id="side-status">服务状态</span></div>
     </aside>
+    <button type="button" class="nav-shade" aria-label="收起导航" hidden></button>
     <div class="main-area">
       <header class="topbar">
-        <div class="top-left"><button id="mobile-nav" class="icon-btn mobile-nav" type="button" aria-label="展开导航">☰</button><span id="page-label">任务指挥台</span></div>
+        <div class="top-left"><button id="mobile-nav" class="icon-btn mobile-nav" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">☰</button><span id="page-label">事件中心</span>
+          <div class="mode-switch" role="group" aria-label="诊断模式">
+            <button data-mode="chat" type="button" aria-pressed="false">聊天模式</button>
+            <button data-mode="work" type="button" aria-pressed="false" data-min-role="operator">工作模式</button>
+          </div></div>
         <div class="top-actions">
+          <button type="button" class="find-task" id="task-search" aria-label="搜索任务" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5"/></svg><span>搜索任务</span><kbd>Ctrl K</kbd></button>
           <button class="top-status-btn" id="service-status-open" type="button" aria-label="平台服务状态">服务状态 <span aria-hidden="true">↗</span></button>
           <label class="sr-only" for="theme-select">主题</label><select id="theme-select" class="toolbar-select" aria-label="主题"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select>
           <label class="sr-only" for="font-select">字号</label><select id="font-select" class="toolbar-select" aria-label="字体大小"><option value="compact">紧凑</option><option value="standard">舒适</option><option value="large">大字</option></select>
@@ -48,8 +55,27 @@
         <section class="screen active" id="screen-command" aria-label="任务指挥台">
           <div class="screen-head"><div><div class="kicker">任务与证据</div><h1>事件中心</h1></div><div class="head-actions"><button class="btn" type="button" id="command-refresh">刷新队列</button><button class="btn primary" type="button" id="command-create" data-min-role="operator">＋ 新建分析</button></div></div>
           <section class="panel command-first-run" id="command-first-run" hidden aria-label="开始首个研判任务">
-            <div class="first-run-header"><h2>开始第一项故障研判</h2></div>
-            <ol class="first-run-steps"><li><b>1</b><strong>导入材料</strong></li><li><b>2</b><strong>完成预检</strong></li><li><b>3</b><strong>生成研判</strong></li><li><b>4</b><strong>专家复核</strong></li></ol>
+            <div class="first-run-header">
+              <div><h2>开始第一项故障研判</h2><p>将诊断结果与运行日志、参考资料对照，逐条核实候选原因及其依据。</p></div>
+              <svg aria-hidden="true" class="orbit-art" viewBox="0 0 304 128" fill="none" stroke="currentColor">
+                <g stroke-width="1"><circle cx="163" cy="60" r="55" opacity=".14"/><circle cx="163" cy="60" r="43" opacity=".23" stroke-dasharray="2 6"/>
+                <ellipse cx="158" cy="65" rx="131" ry="35" transform="rotate(-15 158 65)" opacity=".38"/>
+                <path d="M51 58h9m-4-4v9m187-43h10m-5-5v10m-10 78h7m-3-3v7" opacity=".6"/>
+                <circle cx="61" cy="111" r="4" fill="currentColor"/><circle cx="270" cy="20" r="2.5" fill="currentColor"/></g>
+                <g transform="translate(160 62) rotate(23)" stroke-linejoin="round" stroke-width="2">
+                  <path d="M-26 0h52m-26-22v-7M0 17v10"/><rect x="-16" y="-19" width="32" height="38" rx="5" fill="var(--panel)"/>
+                  <path d="M-65-12h40v24h-40zM25-12h40v24H25z" fill="currentColor" fill-opacity=".14"/>
+                  <path d="M-65 0h40m-27-12v24m14-24v24M25 0h40M38-12v24m14-24v24" stroke-width="1.4"/>
+                  <circle r="7"/><path d="M-13 36a15 15 0 0 1 26 0z" fill="var(--panel)"/><path d="M-5 44q5 4 10 0m-14 5q9 7 18 0" opacity=".6"/>
+                </g>
+              </svg>
+            </div>
+            <ol class="first-run-steps">
+              <li><b>1</b><div><strong>导入材料</strong><small>描述现象，按来源添加文件</small></div></li>
+              <li><b>2</b><div><strong>自动预检</strong><small>核对材料与处理引擎</small></div></li>
+              <li><b>3</b><div><strong>查看报告</strong><small>追问原因，定位证据原文</small></div></li>
+              <li><b>4</b><div><strong>专家复核</strong><small>记录独立核验意见</small></div></li>
+            </ol>
             <div class="first-run-actions"><button type="button" id="command-first-create" data-min-role="operator" class="btn primary">新建分析 →</button><button type="button" id="command-first-demo" data-min-role="operator" class="btn">选择演示案例</button><span id="command-first-viewer" data-min-role="viewer">暂无可查看的任务</span></div>
           </section>
           <div class="command-metrics" id="command-metrics" aria-label="任务状态汇总">
@@ -60,7 +86,7 @@
           </div>
           <div class="command-layout" id="command-layout">
             <section class="panel command-queue" aria-label="事件收件箱">
-              <div class="panel-head"><h2>事件收件箱</h2><label for="command-filter" class="sr-only">筛选事件</label><select id="command-filter"><option value="attention">优先待办</option><option value="all">全部任务</option><option value="running">执行中</option><option value="completed">已完成</option></select></div>
+              <div class="panel-head"><h2>事件收件箱</h2><label for="command-filter" class="sr-only">筛选事件</label><select id="command-filter"><option value="attention">优先待办</option><option value="all">全部任务</option><option value="running">执行中</option><option value="completed">已完成</option><option value="failed">执行失败</option></select></div>
               <div id="command-items" class="command-items" aria-live="polite"><div class="empty">正在读取事件…</div></div>
             </section>
             <section class="panel command-preview" aria-label="选中事件的研判与行动">
@@ -82,26 +108,117 @@
           </div>
         </section>
         <section class="screen" id="screen-assistant" aria-label="智能助理">
-          <div class="conversation" id="conversation" aria-live="polite">
-            <div class="assistant-welcome" id="assistant-welcome"><div class="orbit-badge">✧</div><h1>针对已有报告追问证据</h1><div class="welcome-prompts"><button type="button" data-chat-suggest="查看当前报告中的可能原因">可能原因</button><button type="button" data-chat-suggest="推荐哪些核查和处置步骤？">处置建议</button><button type="button" data-chat-suggest="有哪些日志和文献证据？">证据依据</button><button type="button" data-chat-suggest="根因为什么还不能确诊？">证据缺口</button></div></div>
+          <div id="chat-empty" class="panel">
+            <h1>从一份报告开始追问</h1>
+            <p>选择已完成的任务，查看候选原因、日志原文和待补证据。</p>
+            <div class="head-actions">
+              <button type="button" class="btn primary" id="quick-history">选择报告</button>
+              <button type="button" class="btn" id="chat-add-material" data-min-role="operator">新建分析</button>
+            </div>
           </div>
-          <div class="quick-links" id="assistant-quick-links"><button type="button" class="btn" id="quick-resume">继续上次任务</button><button type="button" class="btn" id="quick-demo" data-min-role="operator">载入演示案例</button><button type="button" class="btn" id="quick-history">最近报告</button></div>
-          <div class="composer-wrap"><form id="chat-form" class="composer"><textarea id="chat-text" rows="2" maxlength="700" placeholder="针对当前分析报告提问…" aria-label="针对当前报告提问"></textarea><div class="composer-bottom"><div class="composer-links"><button type="button" id="chat-add-material" class="text-btn" data-min-role="operator">＋ 上传材料</button><button type="button" id="chat-open-report" class="text-btn">查看报告</button></div><button type="submit" class="send-btn" aria-label="发送问题">↑</button></div></form></div>
+          <div id="chat-workspace" hidden>
+            <header class="chat-context">
+              <div><h1 id="chat-target"></h1><span id="chat-job"></span></div>
+              <div class="head-actions">
+                <button type="button" class="btn small" id="chat-switch">切换报告</button>
+                <button type="button" class="btn small" id="chat-open-report">查看报告</button>
+              </div>
+            </header>
+            <div class="conversation" id="conversation" role="log" aria-label="当前报告问答" aria-live="polite" aria-relevant="additions"></div>
+            <div class="composer-wrap">
+              <div class="welcome-prompts" aria-label="常用问题">
+                <button type="button" data-chat-suggest="当前报告有哪些可能原因？">可能原因</button>
+                <button type="button" data-chat-suggest="有哪些日志和文献证据？">日志与文献</button>
+                <button type="button" data-chat-suggest="为什么证据不足，还需补充什么？">证据缺口</button>
+                <button type="button" data-chat-suggest="建议先核查哪些项目？">核查建议</button>
+                <button type="button" id="chat-window" data-chat-suggest="本窗的检测结果和正式候选是什么？" hidden>本窗判决</button>
+                <button type="button" id="chat-model" data-chat-suggest="大模型给出了哪些判断和引用？">模型引用</button>
+              </div>
+              <form id="chat-form" class="composer">
+                <textarea id="chat-text" rows="2" maxlength="700" placeholder="询问原因、证据缺口，或输入证据编号、关键词…" aria-label="针对当前报告提问" aria-describedby="chat-note"></textarea>
+                <div class="composer-bottom">
+                  <span id="chat-note">仅检索当前报告 · Shift + Enter 换行</span>
+                  <button type="button" class="text-btn" id="chat-clear">清空问答</button>
+                  <button type="submit" class="send-btn" aria-label="发送问题" disabled>↑</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+        <div class="work-actions" id="work-actions" role="group" aria-label="选择工作" hidden>
+          <button type="button" data-work="upload">材料分析</button>
+          <button type="button" data-work="tools">工具调用</button>
+          <button type="button" data-work="plugins" hidden>插件算法</button>
+          <button type="button" data-work="live" hidden>实时仿真</button>
+        </div>
+        <section class="screen work-panel" id="screen-tools" aria-label="工具调用"><div id="tools-host"></div></section>
+        <section class="screen work-panel" id="screen-plugins" aria-label="插件算法"><div id="plugins-host"></div></section>
+        <section class="screen work-panel" id="screen-live" aria-label="实时仿真诊断">
+          <div class="screen-head"><h1>实时仿真诊断</h1><a class="btn small" href="/platform/mission" target="_blank" rel="noopener">打开仿真工作台 ↗</a></div>
+          <div id="live-host"></div>
         </section>
         <section class="screen analysis-screen" id="screen-upload">
           <div class="analysis-shell">
             <div class="analysis-intro">
               <h1>新建故障分析</h1>
-              <p>描述异常现象，添加诊断结果、运行日志和参考资料。材料通过预检后即可开始分析。</p>
+              <p>描述异常现象或选择提问模板。三类材料齐全后，系统将自动上传并预检。</p>
+            </div>
+            <div class="analysis-composer-panel">
+              <div class="analysis-context-row">
+                <label for="mission-scope">任务或设备名称 <span>可选</span></label>
+                <input id="mission-scope" type="text" maxlength="80" placeholder="例如：SAT-A 姿控分系统" />
+              </div>
+              <div class="task-templates" role="group" aria-label="提问模板">
+                <label for="mission-task">分析问题</label>
+                <button type="button" data-task-template="cause">故障归因</button>
+                <button type="button" data-task-template="timeline">时序对照</button>
+                <button type="button" data-task-template="conflict">核查矛盾</button>
+                <button type="button" data-task-template="gaps">补充证据</button>
+              </div>
+              <div class="analysis-composer">
+                <textarea id="mission-task" rows="3" maxlength="4000" aria-label="描述需要分析的问题" placeholder="描述异常时间、设备、工况和待核实的问题…">请结合我上传的诊断结果、运行日志和参考资料，判断最可能的故障原因，说明证据是否充分，并给出下一步核查建议。</textarea>
+              </div>
+              <div class="material-heading"><strong>分析材料</strong><span>点击或拖入文件，可多选</span></div>
+              <div class="material-targets" role="group" aria-label="添加分析材料">
+                <button type="button" data-upload-role="diagnosis_results" aria-controls="mission-diagnosis">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 15h2l2-4 2 6 1-2h1"/></svg>
+                  <span><strong>诊断结果</strong><small>JSON、CSV 或文档</small></span><b>＋</b>
+                </button>
+                <button type="button" data-upload-role="log_reports" aria-controls="mission-logs">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>
+                  <span><strong>运行日志</strong><small>LOG、CSV、JSON 或文档</small></span><b>＋</b>
+                </button>
+                <button type="button" data-upload-role="references" aria-controls="mission-references">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/></svg>
+                  <span><strong>参考资料</strong><small>PDF、DOCX、TXT、MD</small></span><b>＋</b>
+                </button>
+              </div>
+              <div class="attachment-tray" id="attachment-tray" aria-live="polite"></div>
+              <div class="analysis-composer-actions">
+                <div class="analysis-engine-control">
+                  <button class="analysis-engine-button" id="analysis-engine-toggle" type="button" aria-expanded="false" aria-controls="analysis-engine-menu">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>
+                    <span><small>处理引擎</small><strong id="analysis-engine-label">规则引擎</strong></span>
+                    <span class="engine-chevron" aria-hidden="true">⌄</span>
+                  </button>
+                  <div class="analysis-engine-menu" id="analysis-engine-menu" role="listbox" aria-label="选择分析处理引擎" hidden>
+                    <div class="engine-menu-head"><strong>选择处理引擎</strong><small>每次分析单独选择</small></div>
+                    <div id="analysis-engine-options"><div class="engine-menu-state">正在读取可用引擎…</div></div>
+                    <div class="engine-knowledge-note"><strong>共同知识来源</strong><span>本次上传文献 + 软件内已审核图谱文献</span></div>
+                  </div>
+                </div>
+                <div class="analysis-submit-actions"><button type="button" class="text-btn" id="open-demo">使用示例</button><button type="button" class="text-btn" id="mission-preflight">重新检查</button><button type="button" class="analysis-send" id="mission-start" disabled><span>开始分析</span><span aria-hidden="true">↑</span></button></div>
+              </div>
+              <div class="legacy-file-access sr-only"><label class="file-picker" for="mission-diagnosis"><span>＋ 选择文件</span><input type="file" id="mission-diagnosis" accept=".json,.csv,.txt,.md,.pdf,.docx" multiple /></label><label class="file-picker" for="mission-logs"><span>＋ 选择文件</span><input type="file" id="mission-logs" accept=".log,.json,.csv,.txt,.md,.pdf,.docx" multiple /></label><label class="file-picker" for="mission-references"><span>＋ 选择文件</span><input type="file" id="mission-references" accept=".txt,.md,.pdf,.docx" multiple /></label><span id="diagnosis-summary">尚未选择</span><span id="logs-summary">尚未选择</span><span id="references-summary">尚未选择</span><span id="upload-file-count">0</span></div>
             </div>
             <div class="analysis-thread" aria-live="polite">
               <section class="analysis-process" id="analysis-process" aria-label="分析过程">
-                <button class="thinking-toggle" id="analysis-thinking-toggle" type="button" aria-expanded="false"><span class="thinking-pulse" aria-hidden="true"></span><span><b id="analysis-process-title">等待材料</b><small id="analysis-process-summary">添加三类材料后自动预检</small></span><span aria-hidden="true">⌄</span></button>
+                <button class="thinking-toggle" id="analysis-thinking-toggle" type="button" aria-expanded="false" aria-controls="analysis-thinking-body"><span class="thinking-pulse" aria-hidden="true"></span><span><b id="analysis-process-title">等待材料</b><small id="analysis-process-summary">添加三类材料后自动预检</small></span><span aria-hidden="true">⌄</span></button>
                 <div class="thinking-body" id="analysis-thinking-body" hidden>
                   <ol class="thinking-steps">
-                    <li data-upload-step="1" class="active"><b>1</b><span><strong>理解任务</strong><small>读取自然语言问题和设备信息</small></span></li>
-                    <li data-upload-step="2"><b>2</b><span><strong>检查材料</strong><small>确认诊断、日志和参考资料是否齐全</small></span></li>
-                    <li data-upload-step="3"><b>3</b><span><strong>形成结论</strong><small>整理证据、风险与下一步建议</small></span></li>
+                    <li data-upload-step="1" class="active"><b>1</b><span><strong>添加材料</strong><small>诊断结果、日志和参考资料</small></span></li>
+                    <li data-upload-step="2"><b>2</b><span><strong>预检输入</strong><small>核对文件类型与内容</small></span></li>
+                    <li data-upload-step="3"><b>3</b><span><strong>分析证据</strong><small>由所选引擎生成报告</small></span></li>
                   </ol>
                   <div class="upload-message" id="upload-state" aria-live="polite">还需：诊断结果、运行日志、参考资料</div>
                   <div id="preflight-results"></div>
@@ -109,49 +226,40 @@
                 </div>
               </section>
             </div>
-            <div class="analysis-composer-panel">
-              <div class="analysis-context-row">
-                <label for="mission-scope">任务或设备名称 <span>可选</span></label>
-                <input id="mission-scope" type="text" maxlength="80" placeholder="例如：SAT-A 姿控分系统" />
-              </div>
-              <div class="attachment-tray" id="attachment-tray" aria-live="polite"><span class="attachment-empty">尚未添加材料</span></div>
-              <div class="analysis-composer">
-                <textarea id="mission-task" rows="3" maxlength="4000" aria-label="描述需要分析的问题">请结合我上传的诊断结果、运行日志和参考资料，判断最可能的故障原因，说明证据是否充分，并给出下一步核查建议。</textarea>
-                <div class="analysis-composer-actions">
-                  <div class="attachment-control">
-                    <button class="paperclip-button" id="analysis-attach-toggle" type="button" aria-expanded="false" aria-controls="analysis-attach-menu" aria-label="添加分析材料"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8.5 12.7l6.3-6.3a3.25 3.25 0 014.6 4.6l-8.2 8.2a5 5 0 01-7.1-7.1l8-8"/></svg><span>添加材料</span></button>
-                    <div class="attachment-menu" id="analysis-attach-menu" hidden>
-                      <p>选择材料类型</p>
-                      <label for="mission-diagnosis"><strong>诊断结果</strong><small>诊断软件或算法给出的判断</small></label>
-                      <label for="mission-logs"><strong>运行日志</strong><small>设备运行记录、遥测或告警</small></label>
-                      <label for="mission-references"><strong>参考资料</strong><small>手册、规程或相关文献</small></label>
-                    </div>
-                  </div>
-                  <div class="analysis-engine-control">
-                    <button class="analysis-engine-button" id="analysis-engine-toggle" type="button" aria-expanded="false" aria-controls="analysis-engine-menu">
-                      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4"/><path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>
-                      <span><small>处理引擎</small><strong id="analysis-engine-label">规则引擎</strong></span>
-                      <span class="engine-chevron" aria-hidden="true">⌄</span>
-                    </button>
-                    <div class="analysis-engine-menu" id="analysis-engine-menu" role="listbox" aria-label="选择分析处理引擎" hidden>
-                      <div class="engine-menu-head"><strong>选择处理引擎</strong><small>每次分析单独选择</small></div>
-                      <div id="analysis-engine-options"><div class="engine-menu-state">正在读取可用引擎…</div></div>
-                      <div class="engine-knowledge-note"><strong>共同知识来源</strong><span>本次上传文献 + 软件内已审核图谱文献</span></div>
-                    </div>
-                  </div>
-                  <div class="analysis-submit-actions"><button type="button" class="text-btn" id="open-demo">使用示例</button><button type="button" class="text-btn" id="mission-preflight">重新检查</button><button type="button" class="analysis-send" id="mission-start" disabled><span>开始分析</span><span aria-hidden="true">↑</span></button></div>
-                </div>
-              </div>
-              <div class="legacy-file-access sr-only"><label class="file-picker" for="mission-diagnosis"><span>＋ 选择文件</span><input type="file" id="mission-diagnosis" accept=".json,.csv,.txt,.md,.pdf,.docx" multiple /></label><label class="file-picker" for="mission-logs"><span>＋ 选择文件</span><input type="file" id="mission-logs" accept=".log,.json,.csv,.txt,.md,.pdf,.docx" multiple /></label><label class="file-picker" for="mission-references"><span>＋ 选择文件</span><input type="file" id="mission-references" accept=".txt,.md,.pdf,.docx" multiple /></label><span id="diagnosis-summary">尚未选择</span><span id="logs-summary">尚未选择</span><span id="references-summary">尚未选择</span><span id="upload-file-count">0</span></div>
-              <div class="demo-cases compact-demo-cases" id="inline-demo-cases"><div class="mini-label">也可以从一个自然语言示例开始</div><div id="demo-cards" class="demo-cards"><button class="btn" type="button" id="demo-cards-retry">查看示例</button></div></div>
-            </div>
+              <div class="demo-cases compact-demo-cases" id="inline-demo-cases"><div class="mini-label">使用合成案例体验完整流程</div><div id="demo-cards" class="demo-cards"><button class="btn" type="button" id="demo-cards-retry">查看示例</button></div></div>
           </div>
         </section>
-        <section class="screen" id="screen-report"><div class="screen-head"><div><div class="kicker">分析结果</div><h1>故障分析报告</h1></div><div class="head-actions"><span class="chip" id="report-job-label">未选择任务</span><button class="btn" type="button" id="report-export-md" hidden>下载文字报告</button><details class="report-more"><summary>更多</summary><button class="btn" type="button" id="report-export-json" hidden>导出完整数据</button></details><button class="btn" type="button" id="report-review-jump" data-min-role="reviewer">请专家复核</button></div></div>
-          <div class="action-summary panel" id="action-summary" role="region" aria-label="行动摘要"><div class="decision-lead"><span>当前结论</span><strong id="action-judgment">等待分析</strong><p>系统只说明材料能够支持到哪一步，不会替代人工完成工程确诊。</p></div><div class="action-summary-grid"><div><span>证据够不够</span><strong id="action-evidence" data-decision-code="NONE">—</strong></div><div><span>现在能否执行处置</span><strong id="action-approval">暂不能自动执行</strong></div><div><span>建议下一步</span><strong id="action-next">添加分析材料</strong></div><div class="risk-detail"><span>风险说明</span><strong id="action-risk">等待分析</strong></div></div></div>
-          <div class="report-tabs" role="tablist" aria-label="报告详情"><button class="tab active" data-report-tab="conclusion" type="button">研判结论</button><button class="tab" data-report-tab="evidence" type="button">日志与文献</button><button class="tab" data-report-tab="reasoning" type="button">图谱推理</button><button class="tab" data-report-tab="audit" type="button">审核与溯源</button></div><div id="report-content" class="report-body"><div class="empty">完成分析或在任务记录中选择报告。</div></div>
+        <section class="screen" id="screen-report">
+          <div class="screen-head">
+            <div><h1>故障分析报告</h1><span id="report-job-label">未选择任务</span></div>
+            <div class="head-actions" id="report-actions" hidden>
+              <button class="btn primary" type="button" id="report-ask">追问证据</button>
+              <button class="btn" type="button" id="report-review-jump" data-min-role="reviewer">请专家复核</button>
+              <button class="btn" type="button" id="report-export-md">下载文字报告</button>
+              <details class="report-more"><summary>更多</summary><button class="btn" type="button" id="report-export-json">导出完整数据</button></details>
+            </div>
+          </div>
+          <div class="action-summary panel" id="action-summary" role="region" aria-label="行动摘要"><div class="decision-lead"><span>当前结论</span><strong id="action-judgment">等待分析</strong><p>系统只说明材料能够支持到哪一步，不会替代人工完成工程确诊。</p></div><div class="action-summary-grid"><div><span>证据充分性</span><strong id="action-evidence" data-decision-code="NONE">—</strong></div><div><span>处置权限</span><strong id="action-approval">暂不能自动执行</strong></div><div><span>建议下一步</span><strong id="action-next">添加分析材料</strong></div><div class="risk-detail"><span>风险说明</span><strong id="action-risk">等待分析</strong></div></div></div>
+          <div class="report-tabs" role="tablist" aria-label="报告详情" hidden>
+            <button class="tab" type="button" id="report-tab-conclusion" role="tab" aria-controls="report-content" data-report-tab="conclusion">研判结论</button>
+            <button class="tab" type="button" id="report-tab-evidence" role="tab" aria-controls="report-content" data-report-tab="evidence">日志与文献</button>
+            <button class="tab" type="button" id="report-tab-reasoning" role="tab" aria-controls="report-content" data-report-tab="reasoning">图谱推理</button>
+            <button class="tab" type="button" id="report-tab-audit" role="tab" aria-controls="report-content" data-report-tab="audit">审核与溯源</button>
+          </div>
+          <div id="report-content" class="report-body"></div>
         </section>
-        <section class="screen" id="screen-history"><div class="screen-head"><h1>任务记录</h1><button id="refresh-history" type="button" class="btn">刷新</button></div><div id="history-items" class="history-items"><div class="empty">正在读取…</div></div></section>
+        <section class="screen" id="screen-history">
+          <div class="screen-head"><h1>任务档案</h1><button id="refresh-history" type="button" class="btn">刷新</button></div>
+          <div class="task-toolbar">
+            <input type="search" id="archive-query" aria-label="筛选任务档案" placeholder="搜索任务、故障名称或编号" maxlength="120" />
+            <select id="archive-status" aria-label="筛选任务状态">
+              <option value="all">全部状态</option><option value="attention">待处理</option><option value="running">执行中</option>
+              <option value="completed">已完成</option><option value="failed">执行失败</option>
+            </select>
+            <span id="archive-count" role="status"></span>
+          </div>
+          <div id="history-items" class="history-items"></div>
+        </section>
         <section class="screen" id="screen-graph"><div class="screen-head"><h1>内置知识图谱</h1><span class="chip">公开参考图谱</span></div><div class="graph-layout"><div class="panel graph-list"><label class="sr-only" for="graph-search">故障名称</label><input id="graph-search" placeholder="搜索故障、机理、部件…"/><label class="sr-only" for="graph-domain">分系统</label><select id="graph-domain"><option value="">全部分系统</option><option value="ADCS">姿态控制</option><option value="EPS">电源</option><option value="THERMAL">热控</option><option value="PROP">推进</option><option value="COMM">通信</option><option value="CDH">星载计算</option><option value="PAYLOAD">有效载荷</option></select><label for="graph-evidence">关系筛选</label><select id="graph-evidence"><option value="all">全部关系</option><option value="supported">有公开文献引用</option><option value="unreviewed">待审核知识</option></select><div class="graph-topics" id="graph-topics"></div></div><div class="panel graph-detail" id="graph-detail"><div class="empty">请选择故障主题。</div></div></div></section>
         <section class="screen" id="screen-review"><div class="screen-head"><h1>分析报告人工复核</h1><span class="chip" id="expert-status">专家会话未连接</span></div><div class="panel review-login" id="expert-login-panel"><div class="field"><label for="expert-credential">专家凭据</label><input id="expert-credential" type="password" autocomplete="off" placeholder="服务端配置的专家审核凭据" /></div><button class="btn primary" id="expert-login" type="button">专家登录</button><button class="btn" id="expert-logout" type="button" hidden>安全退出</button></div><div class="panel review-queue" id="review-queue" hidden><h2>待复核任务</h2><div id="review-queue-items"></div></div><div class="panel review-form" id="review-form-box"><div class="empty">选择已完成报告并登录专家会话。</div></div></section>
         <section class="screen" id="screen-knowledge-review"><div class="screen-head"><h1>图谱与文献审核</h1><button type="button" class="btn" id="knowledge-review-refresh">刷新审核队列</button></div><div class="panel"><div class="report-tabs"><button class="tab active" data-knowledge-tab="graph" type="button">候选图谱关系</button><button class="tab" data-knowledge-tab="documents" type="button">参考文献</button><button class="tab" data-knowledge-tab="cases" type="button">历史案例</button></div><div id="knowledge-review-items" class="review-work-items"></div></div></section>
@@ -179,6 +287,12 @@
       </div>
     </div>
   </div>
+  <dialog class="modal" id="task-picker" aria-labelledby="picker-title">
+    <div class="panel-head"><h2 id="picker-title">搜索任务</h2><button class="btn small" type="button" id="picker-close">关闭</button></div>
+    <input type="search" id="picker-query" placeholder="输入任务、故障名称或编号" aria-label="搜索最近任务" maxlength="120" autocomplete="off" autofocus />
+    <div id="picker-status" role="status"></div>
+    <div id="picker-results"></div>
+  </dialog>
   <dialog class="modal" id="account-modal"><h2 id="account-modal-title">登录 AstroGraph</h2><form id="account-form" autocomplete="on"><div class="field"><label for="account-name">账号</label><input id="account-name" autocomplete="username" required minlength="3"></div><div class="field" id="account-display-box" hidden><label for="account-display">管理员显示名称</label><input id="account-display"></div><div class="field"><label for="account-pass">密码</label><input id="account-pass" type="password" autocomplete="current-password" required></div><div class="field" id="account-setup-box" hidden><label for="account-setup-key">服务器初始化密钥</label><input id="account-setup-key" type="password" autocomplete="off"></div><button type="submit" class="btn primary" id="account-submit">登录</button><div id="account-message" class="upload-message" role="status"></div></form></dialog>
   <dialog class="modal" id="service-modal"><h2>平台服务状态</h2><div id="service-details" class="service-details"></div><button id="service-probe" type="button" class="btn" data-min-role="admin">重新检测模型</button><button type="button" class="btn" id="service-close">关闭</button></dialog>
   <dialog class="modal" id="identity-modal"><h2>当前身份</h2><div class="identity-info" id="identity-info"></div><button type="button" class="btn" id="identity-open-users" data-min-role="admin" data-account-only="true">人员与访问 →</button><form method="dialog"><button type="submit" class="btn" id="identity-close">关闭</button></form><div id="token-login-area"><label for="identity-token">访问令牌</label><input type="password" id="identity-token" autocomplete="off" placeholder="仅在本次页面中使用" /><button type="button" class="btn primary" id="identity-login">验证身份</button></div><button type="button" class="btn" id="identity-logout" hidden>退出令牌</button></dialog>
@@ -190,6 +304,6 @@
   </dialog>
   <dialog class="modal" id="demo-modal"><h2>载入演示案例</h2><div id="demo-list"></div><form method="dialog"><button class="btn">关闭</button></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261012-analysis-engines"></script>
+  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-workspace"></script>
 </body>
 </html>

@@ -13,6 +13,15 @@ python -m pytest -q tests/test_mission_rbac_20261011.py `
 if ($LASTEXITCODE -ne 0) { throw 'P0 regression failed. Preserve the pytest log.' }
 if ($RealBrowserHTTP) {
   Write-Host 'Running native Windows Chromium HTTP tests.'
-  python -m pytest -q tests/ui/test_mission_real_http_20261011.py
+  python -m pytest -q tests/ui/test_mission_real_http_20261011.py `
+    tests/ui/test_mission_inputs.py `
+    tests/ui/test_mission_modes.py `
+    tests/ui/test_mission_report_navigation.py `
+    tests/ui/test_mission_tools.py `
+    tests/ui/test_mission_plugins.py `
+    tests/ui/test_mission_live.py `
+    tests/ui/test_event_center_v2_20261011.py `
+    tests/ui/test_p4_account_workflow_browser.py `
+    tests/ui/test_p4_citation_source_contract.py
   if ($LASTEXITCODE -ne 0) { throw 'Native Chromium HTTP tests failed.' }
 }
