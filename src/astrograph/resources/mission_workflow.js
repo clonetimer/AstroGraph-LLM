@@ -1,15 +1,21 @@
-// A plan is editable project data. Its only executable actions are the three read-only adapters below.
+// A plan is editable project data. Its only executable actions are the registered read-only adapters below.
 const labels = {
-  manual:'手动核对', upload:'准备分析材料', report:'查看决策报告', assistant:'证据问答', canvas:'整理成果',
-  'job.diagnostics':'任务运行状态', 'review.status':'专家复核进度', 'graph.search':'公开图谱检索'
+  manual:'手动核对', gate:'人工确认点', upload:'准备分析材料', report:'查看决策报告', collaboration:'协同研判', assistant:'证据问答', canvas:'整理成果',
+  'job.diagnostics':'任务运行状态', 'review.status':'专家复核进度', 'graph.search':'公开图谱检索',
+  'report.evidence':'报告证据统计', 'report.gaps':'候选与证据缺口'
 };
-const tools = new Set(['job.diagnostics','review.status','graph.search']);
-const linked = new Set(['report','assistant','job.diagnostics','review.status']);
+const tools = new Set(['job.diagnostics','review.status','graph.search','report.evidence','report.gaps']);
+const linked = new Set(['report','collaboration','assistant','job.diagnostics','review.status','report.evidence','report.gaps']);
 const id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
 const step = (kind,title=labels[kind],job_id='',keyword='') => ({id:id(),title,kind,job_id,keyword,done:false});
 const complete = row => row.status==='SUCCEEDED';
 const material = row => complete(row) && row.artifact_kind==='RESULT_LOG_REVIEW';
-const available = (row,kind) => kind==='job.diagnostics' || (kind==='review.status'?material(row):complete(row));
+const needsMaterial = kind => ['review.status','report.evidence','report.gaps'].includes(kind);
+function available(row,kind){
+  if(kind==='job.diagnostics')return true;
+  if(kind==='collaboration')return complete(row)&&['RESULT_LOG_REVIEW','PUBLIC_CASE','PIPELINE_RUNTIME','OAG_DIAGNOSTIC'].includes(row.artifact_kind);
+  return needsMaterial(kind)?material(row):complete(row);
+}
 const name = row => row.fault_name || row.task || row.candidate || '任务';
 const caption = row => String(name(row)).slice(0,45)+' · '+row.job_id.slice(-8);
 const time = at => Number.isNaN(Date.parse(at)) ? at : new Date(at).toLocaleString('zh-CN',{hour12:false});
@@ -35,6 +41,9 @@ function suggest(goal,jobs,jobId) {
     if (complete(focus)) {
       result.push(step('report','核对报告结论与原因假设',focus.job_id),
         step('assistant','查阅证据与原始记录',focus.job_id));
+      if(available(focus,'collaboration')&&/协同|证据关系|故障传播|执行轨迹|反证/.test(goal)){
+        result.push(step('collaboration','核对证据关系与调查轨迹',focus.job_id));
+      }
       if (material(focus) && (focus.requires_human_review || /复核/.test(goal))) {
         result.push(step('review.status','查询专家复核进度',focus.job_id));
       }
@@ -58,7 +67,7 @@ function field(text,input) {
 }
 
 export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,toast,navigate,openJob,
-                               executeTool,seed,saveCard,createProject}) {
+                               executeTool,seed,saveCard,createProject,modelPlanning=false,api}) {
   const root=node('div','','mission-workflow');
   host.replaceChildren(root);
   let alive=true, writing=false, controller=null, expanded='', preview=null;
@@ -87,10 +96,14 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
   const members=new Set(space.job_ids);
   const jobs=new Map(items.filter(x=>members.has(x.job_id) && /^JOB-[0-9A-F]{24}$/.test(x.job_id)).map(x=>[x.job_id,x]));
   const rows=[...jobs.values()];
+  const registry=new Map((space.plugins||[]).map(p=>[p.id,p]));
+  let disposePlanning;
+  const pluginFor=s=>registry.get(s.plugin_id);
+  const pluginName=s=>pluginFor(s)?.name;
   const copy=wf=>({goal:wf?.goal||'',steps:(wf?.steps||[]).map(s=>({...s}))});
   let saved=copy(space.workflow), draft=copy(saved), savedRuns=(space.runs||[]).slice(0,40), runs=savedRuns;
   const dirty=()=>editable && (runs!==savedRuns || JSON.stringify(draft)!==JSON.stringify(saved));
-  const incoming=editable ? String(seed||'').trim().slice(0,700) : '';
+  const incoming=editable && typeof seed==='string' ? seed.trim().slice(0,700) : '';
   if (incoming && !space.workflow) draft.goal=incoming;
 
   const actions=node('div','','mw-actions');
@@ -113,7 +126,7 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
     <section class="mw-panel mw-plan">
       <div class="mw-line"><label for="mw-goal">研判目标</label></div>
       <textarea id="mw-goal" aria-label="研判目标" rows="2" maxlength="700" placeholder="描述本次要核查的异常或问题"></textarea>
-      <small class="mw-hint">建议来自本地规则。打开页面不会启动分析，模型问答需要另行确认。</small>
+      <small class="mw-hint">生成建议步骤使用本地规则。添加人工确认点，可让批量查询在指定位置暂停。</small>
       <div class="mw-line mw-heading"><h2>计划步骤</h2><span></span></div>
       <ol aria-label="计划步骤"></ol>
     </section>
@@ -141,7 +154,7 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
   },'btn mw-add');
   goal.value=draft.goal;
   goal.readOnly=!editable;
-  goal.oninput=()=>{if (editable && !busy()) { draft.goal=goal.value;sync(); }};
+  goal.oninput=()=>{if (editable && !busy()) { draft.goal=goal.value;invalidateChecks(0);sync(); }};
   if (editable) {
     plan.append(add);
     $('.mw-line').append(button('生成建议步骤',()=>{
@@ -153,17 +166,79 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
       render();
       announce('已按本地规则生成建议，可展开步骤修改参数。保存计划后才能执行。');
     }));
+    const actions=node('div','','mw-actions');
+    actions.append($('.mw-line button'));
+    if(modelPlanning){
+      const model=button('模型规划',async()=>{
+        if(!draft.goal.trim()){goal.focus();return announce('请先填写研判目标。',true);}
+        model.disabled=true;
+        try{
+          const {openPlanning}=await import('./mission_planning.js');
+          if(!active()||busy())return;
+          disposePlanning?.();
+          disposePlanning=openPlanning({host:root,api,goal:draft.goal.trim(),jobs:rows,jobId,
+            current:active,toast,accept:applySuggestions});
+        }catch{if(active())announce('模型规划暂不可用，请重试或使用本地规则。',true)}
+        finally{model.disabled=false}
+      },'btn small primary');
+      model.dataset.planModel='';
+      actions.append(model);
+    }
+    $('.mw-line').append(actions);
+    const footer=node('div','','mw-actions mw-extra');
+    footer.append(button('插件中心 →',()=>navigate('registry'),'text-btn'));
+    const barrier=button('＋ 人工确认点',()=>{
+      if(draft.steps.length>=24)return announce('计划最多 24 步，请先整理现有步骤。',true);
+      const gate=step('gate','核查前序结果后继续');
+      draft.steps.push(gate);
+      expanded=gate.id;
+      renderList();
+      $('[aria-label="步骤标题"]').select();
+    },'text-btn');
+    barrier.dataset.gate='';
+    footer.append(barrier);
+    plan.append(footer);
     if (space.workflow && incoming && incoming!==saved.goal) {
       const banner=node('div','','mw-seed');
       banner.append(node('small','来自项目概览的新目标'),node('p',incoming),
         button('使用新目标',()=>{
           if (!confirm('将研判目标替换为新问题？现有步骤暂时保留，可重新生成。')) return;
           draft.goal=goal.value=incoming;
+          invalidateChecks(0);
           banner.remove();
           sync();
         }),button('保留原目标',()=>banner.remove(),'text-btn'));
       plan.prepend(banner);
     }
+  }
+
+  function applySuggestions(chosen,mode){
+    if(!active()||!editable||busy()||!chosen.length||!['append','replace'].includes(mode))return false;
+    const retain=mode==='append'?draft.steps:[];
+    if(retain.length+chosen.length>24||chosen.some(s=>!jobs.has(s.source_job_id)))return false;
+    if(!retain.length&&draft.steps.length&&!confirm('替换当前计划步骤与完成标记？已保存的运行记录保留。'))return false;
+    const additions=chosen.map(s=>({
+      ...step(s.kind,s.title,s.job_id,s.keyword),
+      basis:{job_id:s.source_job_id,reason:s.reason,evidence_ids:s.evidence_ids.slice()}
+    }));
+    draft.steps=retain.concat(additions);
+    expanded='';
+    renderList();
+    announce('已采纳 '+additions.length+' 条建议。核对参数并保存后才能执行。');
+    return true;
+  }
+
+  function insertPlugin(){
+    const plugin=registry.get(seed.pluginId);
+    if(!plugin?.enabled||draft.steps.length>=24)return announce('插件不可用或计划已满，未添加步骤。',true);
+    const target=linked.has(plugin.kind)?[seed.jobId,jobId].find(id=>jobs.has(id)&&available(jobs.get(id),plugin.kind)):'';
+    const item=step(plugin.kind,plugin.name,target||'',plugin.keyword);
+    item.plugin_id=plugin.id;
+    draft.steps.push(item);
+    expanded=item.id;
+    renderList();
+    announce('已将“'+plugin.name+'”加入草稿。请核对目标和参数后保存。');
+    list.lastElementChild.scrollIntoView({block:'nearest'});
   }
 
   function announce(text,error=false) {
@@ -174,21 +249,37 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
   }
   function issue(s) {
     if (!s.title.trim()) return '填写步骤标题';
+    if(s.plugin_id){
+      const plugin=pluginFor(s);
+      if(!plugin?.enabled||plugin.kind!==s.kind||plugin.keyword!==s.keyword)return '启用或重新关联项目插件';
+    }
     if (s.kind==='graph.search' && !s.keyword.trim()) return '填写检索关键词';
     if (linked.has(s.kind) && (!jobs.has(s.job_id) || !available(jobs.get(s.job_id),s.kind))) {
-      return s.kind==='job.diagnostics'?'选择项目任务':s.kind==='review.status'?'选择已完成的材料报告':'选择已完成的任务';
+      return s.kind==='job.diagnostics'?'选择项目任务':needsMaterial(s.kind)?'选择已完成的材料报告':'选择已完成的任务';
     }
     return '';
   }
   function description(s) {
     const detail=s.keyword || (jobs.has(s.job_id)?caption(jobs.get(s.job_id)):s.job_id);
-    return [labels[s.kind],detail].filter(Boolean).join(' · ');
+    if(s.kind==='gate')return '人工确认点 · 确认并保存后才能继续';
+    return [s.plugin_id&&(s.title===pluginName(s)?'项目插件':'项目插件 '+pluginName(s)),labels[s.kind],detail].filter(Boolean).join(' · ');
   }
   function sync() {
+    draft.steps.forEach((s,i)=>{
+      if(s.kind!=='gate')return;
+      const pending=awaitingReview(i);
+      if(pending)s.done=false;
+      const row=list.children[i],box=row.querySelector('input[type=checkbox]');
+      box.checked=s.done;
+      box.disabled=!editable||pending;
+      row.classList.toggle('mw-done',s.done);
+      row.querySelector('.mw-edit small').textContent=pending?'先完成前序步骤，再确认并保存':s.done?'人工确认点 · 已核对':description(s);
+    });
     const modified=dirty();
     const count=draft.steps.length;
     const pending=draft.steps.filter(s=>!s.done);
-    const remaining=pending.filter(s=>tools.has(s.kind));
+    const barrier=pending.findIndex(s=>s.kind==='gate');
+    const remaining=(barrier<0?pending:pending.slice(0,barrier)).filter(s=>tools.has(s.kind));
     const first=pending[0];
     const blocked=busy() || modified;
     state.textContent=writing?'正在保存':controller?'正在执行':!editable?'只读':modified?'有未保存的修改':saved.goal?'已同步':'新计划';
@@ -210,7 +301,8 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
     next.append(meter,node('small','已完成 '+meter.value+' / '+count+' 步'));
     if (first) {
       next.append(node('strong',first.title || '未命名步骤'));
-      if (first.kind==='manual') next.append(node('p','完成核查后，勾选该步骤并保存计划。'));
+      if (first.kind==='gate')next.append(node('p','请先核对前序查询，再勾选确认点并保存计划。','mw-warn'));
+      else if (first.kind==='manual') next.append(node('p','完成核查后，勾选该步骤并保存计划。'));
       else next.append(node('p',description(first)));
       const action=launch(first,true);
       if (action) {action.disabled=blocked || !!issue(first);next.append(action);}
@@ -219,13 +311,13 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
       const batch=button('预览批量执行',()=>showPreview(remaining),'btn small mw-batch');
       const missing=remaining.some(issue);
       batch.disabled=blocked || missing;
-      next.append(batch,node('small',missing?'请先为所有待执行的工具关联任务或填写参数。':
+      next.append(batch,node('small',missing?'请先检查待执行工具的启用状态、任务和参数。':barrier>=0?'仅执行首个待确认点之前的 '+remaining.length+' 项查询。':
         '剩余 '+remaining.length+' 个只读工具。批量执行会跳过人工步骤。'));
     }
     if (modified) next.append(node('small','请先保存，再打开步骤或运行工具。','mw-warn'));
   }
   function launch(s,main=false) {
-    if (s.done || s.kind==='manual' || !editable && (tools.has(s.kind) || s.kind==='upload')) return;
+    if (s.done || s.kind==='manual' || s.kind==='gate' || !editable && (tools.has(s.kind) || s.kind==='upload')) return;
     const tool=tools.has(s.kind);
     const previous=tool && runs.find(r=>r.step_id===s.id && r.kind===s.kind && r.job_id===s.job_id && r.keyword===s.keyword);
     const name=tool ? previous && !previous.ok?'重试':main?'预览当前查询':'预览执行' : main?'继续研判':'打开';
@@ -235,6 +327,7 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
       if (tool) return showPreview([s]);
       try {
         if (s.kind==='report' || s.kind==='assistant') await openJob(s.job_id,s.kind);
+        else if (s.kind==='collaboration') navigate('collaboration',s.job_id);
         else if (s.kind==='upload') navigate('upload',undefined,draft.goal);
         else if (s.kind==='canvas') navigate('canvas');
       } catch { if (active()) announce('打开失败，请检查所选任务后重试。',true); }
@@ -250,14 +343,29 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
     const title=node('input');
     title.value=s.title;
     title.maxLength=100;
-    title.oninput=()=>{s.title=title.value;refresh();sync();};
+    title.oninput=()=>{s.title=title.value;invalidateChecks(index);refresh();sync();};
     const kind=node('select');
     for (const [key,label] of Object.entries(labels)) kind.add(new Option(label,key));
-    kind.value=s.kind;
+    if(registry.size){
+      const group=node('optgroup');
+      group.label='项目插件';
+      for(const plugin of registry.values()){
+        const opt=new Option(plugin.name+(plugin.enabled?'':'（已停用）'),'plugin:'+plugin.id);
+        opt.disabled=!plugin.enabled;
+        group.append(opt);
+      }
+      kind.append(group);
+    }
+    kind.value=s.plugin_id?'plugin:'+s.plugin_id:s.kind;
     kind.onchange=()=>{
-      if (s.title===labels[s.kind]) s.title=labels[kind.value];
-      s.kind=kind.value;
+      const plugin=kind.value.startsWith('plugin:')?registry.get(kind.value.slice(7)):null;
+      if (s.title===labels[s.kind]||s.title===pluginName(s)) s.title=plugin?.name||labels[kind.value];
+      s.kind=plugin?.kind||kind.value;
+      delete s.basis;
+      delete s.plugin_id;
+      if(plugin){s.plugin_id=plugin.id;s.keyword=plugin.keyword;}
       s.done=false;
+      invalidateChecks(index);
       if (!linked.has(s.kind) || !jobs.has(s.job_id) || !available(jobs.get(s.job_id),s.kind)) s.job_id='';
       if (s.kind!=='graph.search') s.keyword='';
       renderList();
@@ -270,15 +378,21 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
       picker.add(new Option(usable.length?'稍后关联任务':'暂无符合条件的任务，可稍后关联',''));
       for (const row of usable) picker.add(new Option(caption(row),row.job_id));
       picker.value=s.job_id;
-      picker.onchange=()=>{s.job_id=picker.value;s.done=false;renderList();};
+      picker.onchange=()=>{delete s.basis;s.job_id=picker.value;s.done=false;invalidateChecks(index);renderList();};
       body.append(field('关联任务',picker));
     }
     if (s.kind==='graph.search') {
       const keyword=node('input');
       keyword.value=s.keyword;
+      keyword.readOnly=!!s.plugin_id;
       keyword.maxLength=100;
       keyword.placeholder='例如，反作用轮';
-      keyword.oninput=()=>{s.keyword=keyword.value;s.done=false;refresh();sync();};
+      keyword.oninput=()=>{
+        if(s.plugin_id)return;
+        delete s.basis;
+        list.children[index].querySelector('.mw-basis')?.remove();
+        s.keyword=keyword.value;s.done=false;invalidateChecks(index);refresh();sync();
+      };
       body.append(field('检索关键词',keyword));
     }
     const controls=node('div','','mw-controls');
@@ -287,6 +401,7 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
       if (to<0 || to>=draft.steps.length) return;
       draft.steps.splice(index,1);
       draft.steps.splice(to,0,s);
+      invalidateChecks(Math.min(index,to));
       renderList();
       $('[aria-expanded="true"]').focus();
     }
@@ -296,22 +411,42 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
     controls.append(up,down,button('删除步骤',()=>{
       if (!confirm('删除当前步骤？已保存的运行记录会保留。')) return;
       draft.steps.splice(index,1);
+      invalidateChecks(index);
       expanded='';
       renderList();
     },'text-btn mw-remove'));
     body.append(controls);
     return body;
   }
+  // A checkpoint acknowledges only the preceding steps in their reviewed order.
+  // Avoid remounting the editor (and losing focus) when typing into a field.
+  function invalidateChecks(from){
+    draft.steps.forEach((s,i)=>{
+      if(i>=from&&s.kind==='gate')s.done=false;
+    });
+  }
+  function awaitingReview(index){
+    return draft.steps.slice(0,index).some(s=>!s.done);
+  }
   function renderList() {
     list.replaceChildren();
     if (!draft.steps.length) list.append(node('li',editable?'添加步骤后，可以调整顺序、操作和关联任务。':'暂无步骤。','mw-placeholder'));
+    let held=false;
     draft.steps.forEach((s,index)=>{
       const li=node('li'), row=node('div','','mw-row');
       li.dataset.step=s.id;
       const check=node('input');
       check.type='checkbox';
-      check.disabled=!editable;
-      check.onchange=()=>{if (editable && !busy()) {s.done=check.checked;renderList();}};
+      check.disabled=!editable||s.kind==='gate'&&awaitingReview(index);
+      check.onchange=()=>{
+        if(!editable||busy())return;
+        if(s.kind==='gate'&&check.checked&&(awaitingReview(index)||!confirm('已核对前序结果，允许继续后续查询？保存计划后生效。'))){
+          check.checked=false;return;
+        }
+        s.done=check.checked;
+        invalidateChecks(index+1);
+        renderList();
+      };
       const summary=editable?button('',()=>{
         expanded=expanded===s.id?'':s.id;
         renderList();
@@ -333,9 +468,24 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
       }
       refresh();
       row.append(check,summary);
-      const action=launch(s);
+      if(!s.done&&s.kind==='gate')held=true;
+      const action=held&&tools.has(s.kind)?null:launch(s);
       if (action) row.append(action);
       li.append(row);
+      if(s.basis){
+        const basis=node('details','','mw-basis');
+        basis.append(node('summary','模型建议依据 · '+s.basis.evidence_ids.join('、')),node('p',s.basis.reason),
+          node('small','来源任务 '+s.basis.job_id+' · 仅供核查'));
+        for(const ref of s.basis.evidence_ids){
+          const source=button('核对 '+ref,async()=>{
+            try{await openJob(s.basis.job_id,'assistant',{evidence_id:ref})}
+            catch{if(active())announce('无法回查来源报告。',true)}
+          },'text-btn');
+          source.dataset.launch='';
+          basis.append(source);
+        }
+        li.append(basis);
+      }
       if (editable && expanded===s.id) li.append(editor(s,index,refresh));
       list.append(li);
     });
@@ -350,7 +500,7 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
     for (const run of runs) {
       const details=node('details'), summary=node('summary');
       details.dataset.run=run.id;
-      summary.append(node('span',run.ok?'成功':'失败',run.ok?'mw-ok':'mw-warn'),node('strong',labels[run.kind]),
+      summary.append(node('span',run.ok?'成功':'失败',run.ok?'mw-ok':'mw-warn'),node('strong',run.plugin_name||labels[run.kind]),
         node('small',time(run.at)));
       details.append(summary,node('small',run.job_id||run.keyword),node('p',run.summary));
       if (editable && run.ok) {
@@ -415,6 +565,8 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
   }
   function showPreview(steps) {
     if (!active() || !editable || dirty() || busy() || !steps.length || dialog.open) return;
+    const gate=draft.steps.findIndex(s=>s.kind==='gate'&&!s.done);
+    if(gate>=0&&steps.some(s=>draft.steps.indexOf(s)>gate))return announce('请先核对人工确认点。',true);
     if (steps.some(s=>s.done || !tools.has(s.kind) || issue(s) || !draft.steps.includes(s))) {
       return announce('请检查任务关联或检索关键词后重试。',true);
     }
@@ -423,7 +575,7 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
     const ol=node('ol');
     for (const task of queue) {
       const li=node('li');
-      li.append(node('strong',task.title),node('small',[labels[task.kind],task.job_id||task.keyword].join(' · ')));
+      li.append(node('strong',task.title),node('small',[pluginName(task),labels[task.kind],task.job_id||task.keyword].filter(Boolean).join(' · ')));
       ol.append(li);
     }
     const controls=node('div','','mw-actions');
@@ -469,13 +621,16 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
           if (typeof output!=='string' || !output.trim()) throw Error();
           summary=Array.from(output.trim()).slice(0,2000).join('');
           ok=true;
-        } catch {
+        } catch(error) {
+          if(error?.status===409||error?.status===404){
+            return announce('项目已变化或不可用，本次未执行查询。请刷新后核对。',true);
+          }
           summary=s.kind==='graph.search'?'检索失败，请检查关键词及图谱服务后重试。':'查询失败，请检查任务状态与访问权限后重试。';
         }
         if (!active() || signal.aborted) break;
         row.done=ok;
         runs=[{id:id(),step_id:s.id,kind:s.kind,job_id:s.job_id,keyword:s.keyword,ok,summary,
-          at:new Date().toISOString()},...runs].slice(0,40);
+          ...(s.plugin_id?{plugin_name:pluginName(s)}:{}),at:new Date().toISOString()},...runs].slice(0,40);
         status.textContent='正在保存 '+(index+1)+' / '+queue.length+' · '+s.title;
         if (!await persist()) return;
         if (!ok) return announce('“'+s.title+'”查询失败，已停止。请查看运行记录后重试。',true);
@@ -497,8 +652,10 @@ export function mountWorkflow({host,space,items=[],jobId,current,canEdit,update,
   }
   window.addEventListener('beforeunload',warn);
   render();
+  if(editable&&seed?.pluginId)insertPlugin();
   const dispose=()=>{
     alive=false;
+    disposePlanning?.();
     controller?.abort();
     window.removeEventListener('beforeunload',warn);
     if (dialog.open) dialog.close();

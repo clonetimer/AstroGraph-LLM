@@ -89,3 +89,18 @@
 .ml-pair h3 { font-size:1em; margin:0 0 6px }
 .ml-pair span { display:block; margin-bottom:8px; color:var(--accent) }
 .ml-results small { display:block; color:var(--muted); overflow-wrap:anywhere }
+.ml-chart[tabindex="0"] { cursor:crosshair }
+.ml-chart:focus-visible { outline:2px solid var(--accent); outline-offset:4px; border-radius:5px }
+.ml-chart line { stroke:var(--muted); stroke-dasharray:4 4; vector-effect:non-scaling-stroke }
+.ml-chart circle { fill:var(--accent); stroke:var(--panel); stroke-width:2; vector-effect:non-scaling-stroke }
+.ml-hint { margin-top:10px; color:var(--muted); font-size:.83em }
+.ml-point { background:var(--panel-2); border-radius:11px; padding:10px 12px; margin-top:14px; font-variant-numeric:tabular-nums; font-size:.88em }
+.ml-point-head,.ml-point-link { display:flex; gap:6px 10px; flex-wrap:wrap; align-items:center }
+.ml-point-head strong { color:var(--accent); font-size:1.13em }
+.ml-point-head .text-btn { margin-left:auto; padding:3px 0 }
+.ml-point-link { border-top:1px solid var(--stroke); margin-top:8px; padding-top:8px; gap:5px }
+.ml-point-link span { margin-right:auto; color:var(--muted) }
+.ml-point-link .btn.small { font-size:.95em; padding:5px 9px; min-height:32px }
+.ml-point-link [data-point-save] { color:var(--accent) }
+.ml-point small:not(:empty) { display:block; margin-top:6px; color:var(--muted); font-size:.96em }
+.ml-window-row.ml-match { background:var(--panel-2); box-shadow:-3px 0 var(--accent) }

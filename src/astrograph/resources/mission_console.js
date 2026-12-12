@@ -68,7 +68,7 @@ async function initSpaces(identity){
   }
 }
 async function openSpaceJob(id,destination,clip){
-  if(!inProject(id)||clip&&clip.job_id!==id)return;
+  if(!inProject(id)||clip&&!clip.evidence_id&&clip.job_id!==id)return;
   const item=S.overview?.recent_jobs?.find(x=>x.job_id===id);
   if(destination==='workbench')return enterEvent(item);
   if(destination==='tools'){
@@ -78,12 +78,21 @@ async function openSpaceJob(id,destination,clip){
   }
   const report=await openJob(id,destination);
   if(!report||!clip||!chatVisible()||S.jobId!==id)return;
+  if(clip.evidence_id){
+    if(S.snapshot||findings().filter(row=>row.evidence_id===clip.evidence_id).length!==1){
+      return toast('原报告已变化，请重新核对选中的证据。');
+    }
+    queuedSource=clip.evidence_id;
+    return startReportChat();
+  }
   showAnswer(clip.question,{saved:true,title:'个人摘录 · '+clip.source+' · 待核验',
     tab:'evidence',rows:[{text:clip.answer,ids:clip.evidence_ids}]});
   syncComposer();
   $('#chat-text').focus();
 }
 const spacePanels={
+  collaboration:()=>import('./mission_collaboration.js').then(m=>m.mountCollaboration),
+  registry:()=>import('./mission_registry.js').then(m=>m.mountRegistry),
   workflow:()=>import('./mission_workflow.js').then(m=>m.mountWorkflow),
   board:()=>import('./mission_board.js').then(m=>m.mountBoard),
   canvas:()=>import('./mission_canvas.js').then(m=>m.mountCanvas),
@@ -102,7 +111,7 @@ function prepareAnalysis(question){
 }
 function workflowShortcut(view){
   const shortcut=$('#workflow-return'),wf=project()?.workflow;
-  shortcut.hidden=!wf||!['assistant','workbench','report','plan','tools','upload','canvas','board'].includes(view);
+  shortcut.hidden=!wf||!['assistant','workbench','report','plan','tools','upload','canvas','board','collaboration','registry'].includes(view);
   if(shortcut.hidden){
     shortcut.replaceChildren();
     return;
@@ -125,6 +134,17 @@ async function openSpacePanel(view,context){
   const checkEdit=()=>{
     if(!canUpdate())throw Error('当前项目已切换或不可编辑');
   };
+  // Another tab may have detached the task, suspended the plugin or changed the plan.
+  async function checkPlugin(id,signal){
+    checkEdit();
+    const expected=project().revision;
+    const data=await api('/v1/platform/mission/spaces/'+spaceId+'/revision',{cache:'no-store',signal});
+    checkEdit();
+    if(data.revision!==expected||project().revision!==expected||
+       (id&&!project().plugins?.some(p=>p.id===id&&p.enabled))){
+      throw Object.assign(Error('插件或项目已经变化，请刷新后重新核对。'),{status:409});
+    }
+  }
   try{
     const [mount,overview]=await Promise.all([
       spacePanels[view](),
@@ -134,10 +154,16 @@ async function openSpacePanel(view,context){
     S.overview=overview;
     const members=new Set(project()?.job_ids);
     disposePanel=mount({
-      host,items:overview.recent_jobs||[],space:project(),jobId:runningId||S.jobId,
+      host,items:overview.recent_jobs||[],space:project(),
+      jobId:view==='collaboration'?(context||S.jobId):runningId||S.jobId,
+      checkPlugin,modelPlanning:editable&&!document.body.dataset.static,
       initialReport:view==='canvas'?context:undefined,seed:context,
       api:async(path,init)=>{
         if(!current())throw Error('任务已切换');
+        if(view==='workflow'&&path.endsWith('/mission-plan')){
+          checkEdit();
+          init={...init,headers:{...init.headers,'X-Mission-Project':spaceId,'X-Mission-Revision':String(project().revision)}};
+        }
         const data=await scopeApi(path,init);
         if(current()&&path.startsWith('/v1/platform/overview?'))S.overview=data;
         return data;
@@ -145,15 +171,21 @@ async function openSpacePanel(view,context){
       current,can,canEdit:editable,toast,
       openJob:(...args)=>current()&&openSpaceJob(...args),
       navigate(target,id,goal){
-        if(!current()||id&&!inProject(id))return;
+        if(!current())return;
+        if(target==='workflow'&&id?.pluginId){
+          if(spaceId&&editable&&project().plugins?.some(p=>p.id===id.pluginId&&p.enabled))useView(target,id);
+          return;
+        }
+        if(id&&target!=='board'&&!inProject(id))return;
         if(target==='upload'&&goal)return prepareAnalysis(goal);
         useView(target,id,target==='review'?id:null);
       },
-      createProject(){if(current()&&editable)manager.createProject(view,context)},
+      createProject:editable?()=>{if(current())manager.createProject(view,context)}:undefined,
       async update(patch){checkEdit();return manager.update(patch)},
       async saveCard(card){checkEdit();return manager.saveCard(card)},
       async executeTool(step,signal){
         checkEdit();
+        await checkPlugin(step.plugin_id,signal);
         const {executeToolStep}=await import('./mission_tools.js');
         checkEdit();
         return executeToolStep({api,step,signal,current:canUpdate,members});
@@ -242,7 +274,7 @@ function useView(view,initialReport,taskId){
   syncMode(view);
   $$('.screen').forEach(el=>el.classList.toggle('active',el.id==='screen-'+view));
   $$('.nav-link').forEach(el=>el.classList.toggle('active',el.dataset.route===view));
-  const labels={workflow:'研判编排',board:'研判画布',tools:'工具调用',plugins:'插件算法',live:'实时仿真诊断',command:'项目概览',plan:'任务进程',canvas:'成果工作区',workbench:'事件研判',assistant:'证据问答',upload:'新建分析',report:'决策报告',history:'任务档案',graph:'知识图谱',review:'待复核事项','graph-build':'文献建图','knowledge-review':'知识审核',settings:'模型与引擎',users:'人员与访问'};
+  const labels={registry:'插件中心',collaboration:'协同研判',workflow:'研判编排',board:'研判画布',tools:'工具调用',plugins:'插件算法',live:'实时仿真诊断',command:'项目概览',plan:'任务进程',canvas:'成果工作区',workbench:'事件研判',assistant:'证据问答',upload:'新建分析',report:'决策报告',history:'任务档案',graph:'知识图谱',review:'待复核事项','graph-build':'文献建图','knowledge-review':'知识审核',settings:'模型与引擎',users:'人员与访问'};
   $('#page-label').textContent=labels[view]||'智能工作台';
   rememberView(view);
   workflowShortcut(view);
@@ -270,7 +302,7 @@ function renderIdentity(){
   $('#token-login-area').hidden=!!yes||S.authMode==='accounts';$('#identity-logout').hidden=!S.token;
   $$('[data-min-role]').forEach(el=>el.hidden=!can(el.dataset.minRole)||(el.dataset.accountOnly==='true'&&S.authMode!=='accounts'));
   $('#task-search').disabled=!can('viewer');
-  const allowed=['command','canvas','plan','workflow','board','workbench','assistant','report','history','graph',...(can('operator')?['upload','tools','plugins','live']:[]),...(can('reviewer')?['review','graph-build','knowledge-review']:[]),...(can('admin')?['settings',...(S.authMode==='accounts'?['users']:[])]:[])];
+  const allowed=['command','registry','collaboration','canvas','plan','workflow','board','workbench','assistant','report','history','graph',...(can('operator')?['upload','tools','plugins','live']:[]),...(can('reviewer')?['review','graph-build','knowledge-review']:[]),...(can('admin')?['settings',...(S.authMode==='accounts'?['users']:[])]:[])];
   const active=$$('.screen').find(x=>x.classList.contains('active'))?.id?.replace('screen-','');
   if(active&&!allowed.includes(active))useView('command');
   if(!yes&&S.token)toast('访问令牌无效或权限不足');
@@ -1042,6 +1074,7 @@ function renderReport(){
     $('#evidence-source-quote').replaceChildren();
     $('.evidence-source-boundary').textContent='';
   }
+  $('#report-collaboration').hidden=!!S.snapshot;
   $('#report-review-jump').hidden=!!S.snapshot||!can('reviewer');
   $('#report-export-md').hidden=!!S.snapshot;
   $('#report-actions .report-more').hidden=!!S.snapshot;
@@ -1573,6 +1606,7 @@ function bindReportTabs(){
       target.focus();
     };
   });
+  $('#report-collaboration').onclick=()=>useView('collaboration',S.jobId);
   $('#report-ask').onclick=()=>useView('assistant');
 }
 
@@ -1716,7 +1750,13 @@ async function syncMode(view){
     const mount=await workPanels[view]();
     if(!current())return;
     host.replaceChildren();
+    const manager=spaces,spaceId=project()?.id;
     disposePanel=mount({host,api,current,jobId:S.jobId,inProject,
+      saveCard:spaceId?async card=>{
+        if(!current()||manager!==spaces||spaceId!==project()?.id||!inProject(card.job_id))throw Error('请重新选择项目');
+        return manager.saveCard(card);
+      }:undefined,
+      navigate:(target,id)=>{if(current()&&target==='board'&&spaceId===project()?.id)useView(target,id)},
       async askWindow(checked,stillLive){
         const valid=()=>current()&&stillLive();
         if(!valid())return;

@@ -6,7 +6,7 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import expect
 
 from scripts.build_mission_frontend import build
-from tests.ui.test_mission_modes import desktop, server
+from tests.ui.test_mission_modes import capture, desktop, server
 
 A, B = ["JOB-" + letter * 24 for letter in "AB"]
 LIVE = "12345678-1234-1234-1234-123456789012"
@@ -15,13 +15,26 @@ EPISODE = TELEMETRY.replace("-", "")
 SHA_A, SHA_B = "a" * 64, "b" * 64
 
 
-@pytest.fixture
-def live(desktop, server, tmp_path):
+def launch_live(desktop, server, tmp_path, *, project=None):
     page = desktop
     target = tmp_path / "static"
-    build(target, extensions=True)
+    build(target, extensions=True, projects=project is not None)
     page.route(server + "/static/*", lambda r: r.fulfill(path=target / r.request.url.split("?")[0].split("/")[-1]))
     api = server + "/v1/platform/"
+    if project is not None:
+        spaces = api + "mission/spaces"
+        page.route(spaces, lambda route: route.fulfill(json={"spaces": [project]}))
+        page.route(spaces + "/test/overview", lambda route: route.fulfill(json={"recent_jobs": []}))
+        page.add_init_script("history.replaceState({spaceId:'test'},'')")
+
+        def update(route):
+            assert route.request.method == "PUT"
+            patch = route.request.post_data_json
+            assert patch["revision"] == project["revision"]
+            project.update({**patch, "revision": project["revision"] + 1})
+            route.fulfill(json=project)
+
+        page.route(spaces + "/test", update)
     base = api + "simulation/compact/live-sessions/"
     ids = {"live_session_id": LIVE, "telemetry_session_id": TELEMETRY}
     data = {**ids, "rate": 10, "status": "stopped", "accepted_samples": 768, "completed_windows": 2, "windows": []}
@@ -48,8 +61,23 @@ def live(desktop, server, tmp_path):
     page.on("request", lambda r: calls.append((r.method, r.url)) if r.url.startswith(api) else None)
     page.goto(server + "/static/index.html#live", wait_until="networkidle")
     expect(page.locator(".ml-windows button")).to_have_count(2)
-    yield page, data, snapshots, calls
-    assert all(method == "GET" for method, _ in calls)
+    return page, data, snapshots, calls
+
+
+@pytest.fixture
+def live(desktop, server, tmp_path):
+    context = launch_live(desktop, server, tmp_path)
+    yield context
+    assert all(method == "GET" for method, _ in context[3])
+
+
+@pytest.fixture
+def studio(desktop, server, tmp_path):
+    project = {"name": "姿控分系统 · 遥测复核", "id": "test", "job_ids": [B], "cards": [],
+               "runs": [], "clips": [], "note": "", "revision": 1}
+    page, data, snapshots, calls = launch_live(desktop, server, tmp_path, project=project)
+    yield page, project, snapshots, calls
+    assert all(method == "GET" or (method == "PUT" and url.endswith("/mission/spaces/test")) for method, url in calls)
 
 
 def test_checked_window_and_comparison_reach_chat(live):
@@ -127,3 +155,72 @@ def test_late_window_cannot_reopen_chat_after_refresh(live):
     page.wait_for_load_state("networkidle")
     expect(page.locator(".ml-diagnosis")).to_be_visible()
     assert not any(url.endswith(("/report", SHA_B)) for _, url in calls)
+
+
+def test_inspect_by_pointer_and_keyboard_and_open_matched_window(live):
+    page, _, _, _ = live
+    chart = page.locator(".ml-chart")
+    point = page.locator(".ml-point")
+    chart.locator("svg").click()  # nearest actual sample to the centre
+    expect(point).to_contain_text("1,526 s")
+    expect(point).to_contain_text("4.1 A")
+    expect(point).to_contain_text("窗口 1")
+    expect(point.locator("[data-point-save]")).to_have_count(0)
+    chart.press("ArrowRight")
+    expect(point).to_contain_text("4.3 A")
+    chart.press("Home")
+    expect(point).to_contain_text("1,518 s")
+    chart.press("End")
+    expect(point).to_contain_text("1,534 s")
+    chart.press("Escape")
+    expect(point).to_be_hidden()
+    page.set_viewport_size({"width": 320, "height": 815})
+    page.locator("#theme-select").select_option("dark")
+    chart.press("ArrowLeft")
+    expect(point).to_contain_text("1,534 s")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+    point.locator("[data-point-ask]").click()
+    expect(page.locator(".message.assistant")).to_contain_text(SHA_B)
+
+
+def test_verified_observation_shows_provenance_on_board(studio):
+    page, project, snapshots, calls = studio
+    chart = page.locator(".ml-chart")
+    chart.press("End")
+    chart.press("ArrowLeft")
+    save = page.locator("[data-point-save]")
+    expect(save).to_be_visible()
+    capture(page, "telemetry-inspect")
+    original = snapshots[B]
+    snapshots[B] = {**original, "binding": {**original["binding"], "episode_id": "wrong"}}
+    save.click()
+    expect(page.locator(".ml-point")).to_contain_text("校验失败")
+    assert project["cards"] == []
+    snapshots[B] = original
+    save.click()
+    page.locator("[data-point-open]").click()
+    expect(page.locator(".mb-highlight")).to_have_count(1)
+    assert len([url for method, url in calls if method == "PUT"]) == 1
+    card, = project["cards"]
+    assert card["job_id"] == B and card["evidence_ids"] == [] and card["kind"] == "observation"
+    for expected in ["demo", "合成示例 · 电流", "4.1 A", "1532 s", "766", LIVE, TELEMETRY, SHA_B]:
+        assert expected in card["body"]
+
+
+def test_changing_selected_sample_invalidates_delayed_snapshot(studio):
+    page, project, _, calls = studio
+    page.evaluate("""() => {
+      const native=window.fetch;
+      window.fetch=(url,options)=>String(url).endsWith('/r21/snapshots') ?
+        new Promise(resolve=>{window.releaseIndex=()=>resolve(native(url))}) : native(url,options);
+    }""")
+    chart = page.locator(".ml-chart")
+    chart.press("End")
+    page.locator("[data-point-save]").click()
+    page.wait_for_function("typeof window.releaseIndex==='function'")
+    chart.press("ArrowLeft")
+    page.evaluate("releaseIndex()")
+    page.wait_for_load_state("networkidle")
+    expect(page.locator(".ml-point")).to_contain_text("1,532 s")
+    assert not any(method != "GET" or url.endswith(SHA_B) for method, url in calls)
+    assert project["cards"] == []

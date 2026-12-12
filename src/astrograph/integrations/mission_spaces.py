@@ -26,7 +26,8 @@ MAX_REVISION = 2**53 - 1
 JobId = Annotated[str, StringConstraints(pattern=r"^JOB-[A-F0-9]{24}$")]
 EvidenceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 EntryId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
-ToolKind = Literal["job.diagnostics", "review.status", "graph.search"]
+ToolKind = Literal["job.diagnostics", "review.status", "graph.search", "report.evidence", "report.gaps"]
+PluginId = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 
 
 class ProjectEntry(BaseModel):
@@ -44,18 +45,51 @@ class Clip(ProjectEntry):
     source: str = Field(min_length=1, max_length=120)
 
 
+class ProjectPlugin(ProjectEntry):
+    """A named configuration of a client adapter. No executable or network targets."""
+
+    id: PluginId
+    name: str = Field(min_length=1, max_length=48)
+    kind: ToolKind
+    keyword: str = Field(max_length=100)
+    enabled: bool
+
+    @model_validator(mode="after")
+    def valid_parameter(self) -> ProjectPlugin:
+        if (self.kind == "graph.search") != bool(self.keyword):
+            raise ValueError("Only graph searches take a keyword")
+        return self
+
+
+class StepBasis(BaseModel):
+    """Saved by the operator. These annotations are not trusted model receipts."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    job_id: JobId
+    reason: str = Field(min_length=1, max_length=300)
+    evidence_ids: list[EvidenceId] = Field(min_length=1, max_length=6)
+
+
 class WorkflowStep(ProjectEntry):
     title: str = Field(min_length=1, max_length=100)
-    kind: ToolKind | Literal["manual", "report", "assistant", "canvas", "upload"]
+    kind: ToolKind | Literal["manual", "gate", "collaboration", "report", "assistant", "canvas", "upload"]
     job_id: JobId | Literal[""]
     keyword: str = Field(max_length=100)
     done: bool
 
 
+class SuggestedStep(WorkflowStep):
+    basis: StepBasis
+
+
+class PluginStep(WorkflowStep):
+    plugin_id: PluginId
+
+
 class Workflow(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
     goal: str = Field(min_length=1, max_length=700)
-    steps: list[WorkflowStep] = Field(min_length=1, max_length=24)
+    steps: list[WorkflowStep | SuggestedStep | PluginStep] = Field(min_length=1, max_length=24)
 
 
 class ProjectCard(ProjectEntry):
@@ -80,6 +114,11 @@ class ToolRun(ProjectEntry):
     at: str = Field(min_length=1, max_length=48)
 
 
+class PluginRun(ToolRun):
+    # Keep the actual name at execution time, even after a rename or deletion.
+    plugin_name: str = Field(min_length=1, max_length=48)
+
+
 class NewSpace(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -92,7 +131,8 @@ class SpaceUpdate(NewSpace):
     clips: list[Clip] = Field(max_length=80)
     workflow: Workflow | None = None
     cards: list[ProjectCard] = Field(default_factory=list, max_length=100)
-    runs: list[ToolRun] = Field(default_factory=list, max_length=40)
+    plugins: list[ProjectPlugin] = Field(default_factory=list, max_length=24)
+    runs: list[ToolRun | PluginRun] = Field(default_factory=list, max_length=40)
 
     @model_validator(mode="after")
     def check_links(self) -> SpaceUpdate:
@@ -100,6 +140,17 @@ class SpaceUpdate(NewSpace):
         steps = self.workflow.steps if self.workflow else []
         if len(jobs) != len(self.job_ids):
             raise ValueError("Duplicate job reference")
+        if len({p.id for p in self.plugins}) != len(self.plugins) or len(
+            {p.name.casefold() for p in self.plugins}
+        ) != len(self.plugins):
+            raise ValueError("Duplicate plugin configuration")
+        for step in steps:
+            if isinstance(step, SuggestedStep):
+                basis = step.basis
+                if basis.job_id not in jobs or (step.job_id and step.job_id != basis.job_id):
+                    raise ValueError("Suggestion source outside the selected job")
+                if len(set(basis.evidence_ids)) != len(basis.evidence_ids):
+                    raise ValueError("Duplicate source")
         for entries in (self.clips, steps, self.cards, self.runs):
             if len({entry.id for entry in entries}) != len(entries):
                 raise ValueError("Duplicate project entry")
@@ -117,6 +168,17 @@ class SpaceUpdate(NewSpace):
 class Space(SpaceUpdate):
     id: str
     updated_at: str
+
+    @model_validator(mode="after")
+    def check_bound_plugins(self) -> Space:
+        # Only the merged row (not the partial PUT) has the full registry and plan.
+        plugins = {p.id: p for p in self.plugins}
+        for step in self.workflow.steps if self.workflow else []:
+            if isinstance(step, PluginStep):
+                p = plugins.get(step.plugin_id)
+                if not p or p.kind != step.kind or p.keyword != step.keyword:
+                    raise ValueError("Plugin binding changed")
+        return self
 
 
 def _owner(request: Request) -> str:
@@ -169,9 +231,9 @@ def _current(db: sqlite3.Connection, owner: str, space_id: str, revision: int | 
     return current
 
 
-def project_job_ids(root: Path, request: Request, space_id: str) -> set[str]:
+def project_job_ids(root: Path, request: Request, space_id: str, revision: int | None = None) -> set[str]:
     with _database(root) as db:
-        space = _current(db, _owner(request), space_id)
+        space = _current(db, _owner(request), space_id, revision)
     return set(space.job_ids)
 
 
@@ -189,6 +251,11 @@ def mission_space_router(get_jobs: Callable[[], UploadReportJobStore]) -> APIRou
                 (_owner(request),),
             )
             return {"spaces": [Space.model_validate_json(row[0]) for row in rows]}
+
+    @router.get("/{space_id}/revision")
+    def current_revision(request: Request, space_id: str) -> dict[str, int]:
+        with _database(root) as db:
+            return {"revision": _current(db, _owner(request), space_id).revision}
 
     @router.get("/{space_id}/overview")
     def space_overview(request: Request, space_id: str) -> dict[str, Any]:
@@ -235,7 +302,7 @@ def mission_space_router(get_jobs: Callable[[], UploadReportJobStore]) -> APIRou
             try:
                 result = Space.model_validate(dict(current) | changes)
             except ValidationError as exc:
-                raise HTTPException(409, "该任务仍有计划、卡片或运行记录关联，请刷新项目后再解绑。") from exc
+                raise HTTPException(409, "计划、插件或任务仍有关联，请刷新项目并检查绑定。") from exc
             db.execute(
                 "UPDATE spaces SET updated_at=?,payload=? WHERE owner=? AND id=?",
                 (result.updated_at, result.model_dump_json(), owner, space_id),

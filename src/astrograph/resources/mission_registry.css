@@ -1,0 +1,79 @@
+.mission-registry {
+  container-type:inline-size; max-width:1200px; min-width:0; margin:auto;
+  overflow-wrap:anywhere; color:var(--text);
+}
+.mission-registry :is(h1,h2,p) {margin:0}
+.mission-registry header,.mission-registry .mr-actions,.mr-settings footer {
+  display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap;
+}
+.mission-registry header {justify-content:space-between}
+.mission-registry .screen-head {margin-bottom:18px}
+.mission-registry h2 {font-size:1.08em; font-weight:650}
+.mission-registry p,.mission-registry small {
+  font-size:.9em; line-height:1.55; color:var(--muted);
+}
+.mission-registry small {font-size:.82em}
+.mr-grid,.mr-workspace,.mr-panel {
+  display:grid; min-width:0; gap:16px; align-items:start; grid-template-columns:minmax(0,1fr);
+}
+@container (min-width: 730px) {
+  .mr-grid {grid-template-columns: minmax(260px,31%) minmax(0,1fr)}
+}
+.mr-panel {
+  padding:clamp(14px,1.55vw,22px); gap:12px; background:var(--panel);
+  border:1px solid var(--stroke); border-radius:14px;
+}
+.mr-panel :is(strong,small) {display:block}
+.mr-panel .mr-choice {
+  display:flex; align-items:center; min-width:0; gap:12px; padding:12px;
+  background:var(--panel); border:1px solid var(--stroke); border-radius:10px;
+  text-align:left; color:var(--text);
+}
+.mr-panel .mr-choice[aria-pressed=true] {background:var(--tint); border-color:var(--accent)}
+.mr-panel .mr-choice:hover {border-color:var(--accent)}
+.mr-panel .mr-choice strong {
+  font-size:.95em; font-weight:610; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.mr-panel .mr-choice[aria-pressed=true] strong {color:var(--accent)}
+.mr-choice>span:first-of-type {flex:1; min-width:0}
+.mr-choice .line-icon {width:22px;height:22px;flex:none;color:var(--accent)}
+.mr-panel [data-mr-tools],.mr-panel [data-mr-plugins] {
+  position:relative; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr)); gap:9px;
+}
+.mr-panel [data-mr-plugins] {max-height:220px; overflow:auto; margin:-3px; padding:3px}
+.mr-panel [data-mr-plugins] p {grid-column:1/-1}
+.mr-panel [data-mr-create] {justify-self:start}
+.mr-panel [data-mr-feedback]:empty,.mr-settings p:empty,.mr-result:empty {display:none}
+.mr-badge,.mr-on,.mr-off {
+  padding:3px 9px; border-radius:6px; background:var(--panel-2);
+  line-height:1.5; font-size:.81em; color:var(--muted); white-space:nowrap;
+}
+.mr-badge {background:var(--tint); color:var(--accent)}
+.mr-on {color:var(--positive);background:color-mix(in srgb,var(--positive) 10%,transparent)}
+.mr-preview .mr-remove,.mission-registry [role=alert] {color:var(--attention)}
+.mr-preview code {font-size:.82em;color:var(--muted);margin-right:auto}
+.mr-launch {display:grid; gap:8px; padding-top:12px; border-top:1px solid var(--stroke)}
+.mr-launch label,.mr-settings label {display:block; min-width:0; font-size:.92em}
+.mr-preview select,.mr-settings select,.mr-settings input:not([type=checkbox]) {
+  display:block; margin:6px 0 0; padding:9px 11px; min-width:0; width:100%;
+  border:1px solid var(--stroke); background:var(--bg); color:var(--text);
+  text-overflow:ellipsis; border-radius:9px;
+}
+.mr-result {border-radius:10px; background:var(--tint); padding:13px 16px; white-space:pre-line; color:var(--accent)}
+.mr-result p {color:var(--text); line-height:1.7; margin-top:4px}
+.mr-settings {padding:clamp(14px,2vw,24px); max-height:calc(100dvh - 28px); overflow:auto}
+.mr-settings form {display:grid; gap:14px; grid-template-columns:minmax(0,1fr)}
+.mr-settings label[hidden] {display:none}
+.mr-settings label.mr-switch {display:flex; align-items:center; gap:8px}
+.mr-settings label.mr-switch input {width:17px; height:17px; margin:0; accent-color:var(--accent)}
+.mr-settings footer {justify-content:flex-end}
+.mr-settings footer .btn {margin:0}
+@container (max-width: 729px) {
+  .mr-panel [data-mr-tools] {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mr-panel .mr-choice strong {font-size:.90em; white-space:normal}
+  .mr-library .mr-choice {padding:9px; gap:8px}
+}
+@container (max-width: 499px) {
+  .mr-library .mr-choice svg,.mr-library .mr-choice small {display:none}
+  .mr-library .mr-choice {text-align:center}
+}

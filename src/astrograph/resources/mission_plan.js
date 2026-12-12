@@ -45,7 +45,7 @@ function badge(row) {
 }
 
 // Read only timestamped, known event codes. Never surface raw log text, worker output or paths.
-function timeline(row,diag) {
+export function timeline(row,diag) {
   const events=[];
   if (row.created_at) events.push([row.created_at,stages.CREATED,'CREATED']);
   const log=typeof diag?.log_tail==='string' ? diag.log_tail : '';
@@ -119,6 +119,7 @@ export function mountPlan({host,items=[],space,jobId,api,current,navigate,openJo
     const go=(text,target,primary=false)=>button(text,()=>openJob(row.job_id,target),primary?'btn primary':'btn');
     if (row.status==='SUCCEEDED') {
       bar.append(go('查看报告','report',true),go('追问证据','assistant'),button('前往成果',()=>navigate('canvas',row.job_id)));
+      if(row.artifact_kind!=='R21_NATIVE_SNAPSHOT')bar.append(button('查看协同研判',()=>navigate('collaboration',row.job_id)));
       if (can('reviewer') && row.requires_human_review) bar.append(button('复核队列',()=>navigate('review',row.job_id)));
     } else {
       bar.append(go('查看事件','workbench',true));

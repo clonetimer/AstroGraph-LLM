@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <title>AstroGraph · 卫星故障诊断智能体空间</title>
-  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-workflow" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-studio" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_evidence.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_chat.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_tools.css" />
@@ -15,6 +15,9 @@
   <link rel="stylesheet" href="/platform/mission/assets/mission_spaces.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_workflow.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_board.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_registry.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_collaboration.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_planning.css" />
 </head>
 <body data-theme="dark" data-size="standard">
   <div class="layout" id="layout">
@@ -34,6 +37,7 @@
         <button class="nav-link active" data-route="command" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5h7v6H3zM14 5h7v10h-7zM3 15h7v5H3zM14 19h7"/></svg>项目概览</button>
         <button class="nav-link" data-route="workflow" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M5 5h9a4 4 0 0 1 0 8H9a3 3 0 0 0 0 6h10m-3-3 3 3-3 3"/><circle cx="5" cy="5" r="2.5"/></svg>研判编排</button>
         <button class="nav-link" data-route="plan" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><circle cx="6" cy="5" r="2.5"/><path d="M6 8v8m5-11h10M11 12h10m-10 7h6"/><circle cx="6" cy="19" r="2.5"/></svg>任务进程</button>
+        <button class="nav-link" data-route="collaboration" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8 11 7-5m-7 7 7 5M18 8v8"/></svg>协同研判</button>
         <button class="nav-link" data-route="board" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 8v7m4-7v3m4-3v9"/></svg>研判画布</button>
         <button class="nav-link" data-route="canvas" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M4 3h16v18H4zM4 9h16m-6 0v12M7 13h4m-4 4h3"/></svg>成果工作区</button>
         <div class="nav-caption">诊断与分析</div>
@@ -41,6 +45,7 @@
         <button class="nav-link" data-route="workbench" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5v14h18M5 12h3l2-5 4 10 2-5h5"/></svg>事件研判</button>
         <button class="nav-link" data-route="report" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M14 3H5v18h14V8l-5-5ZM14 3v5h5M9 12h6m-6 4h5"/></svg>决策报告</button>
         <button class="nav-link" data-route="assistant" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M4 4h16v13H10l-5 4v-4H4ZM8 9h8m-8 4h5"/></svg>证据问答</button>
+        <button class="nav-link" data-route="registry" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M4 9h16v2a8 8 0 0 1-16 0zM8 9V3m8 6V3m-4 16v3"/></svg>插件中心</button>
         <button class="nav-link" data-route="history" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>任务档案</button>
         <div class="nav-caption">知识与复核</div>
         <button class="nav-link" data-route="graph" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM5 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 15l4-7m4 0 4 7M8 18h8"/></svg>知识图谱</button>
@@ -76,6 +81,8 @@
         <button id="running-task" type="button" hidden>分析进行中 · 查看任务进程 →</button>
         <button type="button" id="workflow-return" hidden></button>
         <section class="screen" id="screen-workflow" aria-label="研判编排"><div id="workflow-host"></div></section>
+        <section class="screen" id="screen-collaboration" aria-label="协同研判"><div id="collaboration-host"></div></section>
+        <section class="screen" id="screen-registry" aria-label="插件中心"><div id="registry-host"></div></section>
         <section class="screen" id="screen-board" aria-label="研判画布"><div id="board-host"></div></section>
         <section class="screen" id="screen-plan" aria-label="任务进程"><div id="plan-host"></div></section>
         <section class="screen" id="screen-canvas" aria-label="成果工作区"><div id="canvas-host"></div></section>
@@ -306,6 +313,7 @@
             <div><h1>故障分析报告</h1><span id="report-job-label">未选择任务</span></div>
             <div class="head-actions" id="report-actions" hidden>
               <button class="btn primary" type="button" id="report-ask">追问证据</button>
+              <button class="btn" type="button" id="report-collaboration">协同研判</button>
               <button class="btn" type="button" id="report-review-jump" data-min-role="reviewer">请专家复核</button>
               <button class="btn" type="button" id="report-export-md">下载文字报告</button>
               <details class="report-more"><summary>更多</summary><button class="btn" type="button" id="report-export-json">导出完整数据</button></details>
@@ -408,6 +416,6 @@
   </dialog>
   <dialog class="modal" id="demo-modal"><h2>载入演示案例</h2><div id="demo-list"></div><form method="dialog"><button class="btn">关闭</button></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-workflow"></script>
+  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-studio"></script>
 </body>
 </html>

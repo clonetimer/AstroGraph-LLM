@@ -25,6 +25,7 @@ def monitor():
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.set_content('<div id="monitor"></div>')
         page.add_style_tag(content=(RESOURCES / "mission_console.css").read_text(encoding="utf-8"))
+        page.add_style_tag(content=(RESOURCES / "mission_tools.css").read_text(encoding="utf-8"))
         script = (RESOURCES / "mission_live.js").read_text(encoding="utf-8")
         page.add_script_tag(type="module", content=script + "\nwindow.monitor = mountLive")
         page.wait_for_function("typeof window.monitor === 'function'")
@@ -204,3 +205,78 @@ def test_wait_for_new_telemetry_before_revealing_session_windows(monitor):
     expect(page.locator(".ml-reading")).to_have_text("8 V")
     page.locator(".ml-windows button").click()
     assert page.evaluate("window.opened") == "second-report"
+
+
+def test_only_real_samples_can_link_to_completed_windows(monitor):
+    page = monitor
+    page.evaluate("""() => {
+      sessionData.status='stopped';
+      sessionData.accepted_samples=768;
+      sessionData.completed_windows=2;
+      sessionData.windows.push({window_index:1, end_s:1534, job_id:'second',
+        snapshot_sha256:'b'.repeat(64), actual_model_calls:0});
+      start();
+    }""")
+    chart, point = page.locator(".ml-chart"), page.locator(".ml-point")
+    chart.press("Home")
+    expect(point.locator("[data-point-report]")).to_have_count(2)
+    point.locator("[data-point-report]").last.click()
+    assert page.evaluate("window.opened") == "synthetic-report"
+    chart.press("ArrowRight")
+    expect(point.locator("[data-point-report]")).to_have_count(1)
+    chart.press("ArrowRight")
+    expect(point).to_contain_text("缺测")
+    expect(point.locator("[data-point-report]")).to_have_count(0)
+    chart.press("ArrowRight")
+    expect(point).to_contain_text("0 V")
+    point.locator("[data-point-report]").click()
+    assert page.evaluate("window.opened") == "second"
+    page.get_by_label("遥测参数").select_option("b")
+    expect(point).to_be_hidden()
+    chart.press("End")
+    expect(point).to_contain_text("未通过有效性检查")
+    expect(point.locator("[data-point-report]")).to_have_count(0)
+
+
+def test_point_cannot_bind_outside_project_or_to_ambiguous_time(monitor):
+    page = monitor
+    page.evaluate("""() => {
+      sessionData.status='stopped';
+      window.closeView=monitor({host:document.querySelector('#monitor'), current:()=>true,
+        inProject:id=>id!=='synthetic-report',
+        saveCard:()=>calls.push('save'), openJob:()=>calls.push('open'),
+        api:async path=>{calls.push(path);return path.includes('observations') ? feed : sessionData}
+      });
+    }""")
+    chart = page.locator(".ml-chart")
+    point = page.locator(".ml-point")
+    chart.press("Home")
+    expect(point).to_contain_text("当前项目")
+    expect(point.locator("[data-point-save]")).to_have_count(0)
+    chart.press("End")
+    expect(point).to_contain_text("没有已完成")
+    page.evaluate("feed.samples[0].time_s=999;sessionData.windows[0].job_id='other'")
+    page.get_by_role("button", name="刷新会话").click()
+    expect(point).to_be_hidden()
+    expect(chart).to_contain_text("暂不可用")
+    assert not any("/jobs/" in path or path in ["open", "save"] for path in page.evaluate("calls"))
+
+
+def test_selection_tracks_sequence_across_polling_and_expires_without_retargeting(monitor):
+    page = monitor
+    page.clock.install()
+    page.evaluate("start()")
+    chart, point = page.locator(".ml-chart"), page.locator(".ml-point")
+    chart.press("Home")
+    chart.press("ArrowRight")
+    expect(point).to_contain_text("1,024 s")
+    page.evaluate("feed.samples.shift()")
+    page.clock.fast_forward(2100)
+    expect(page.locator(".ml-legend")).to_contain_text("最近 4 点")
+    expect(point).to_contain_text("1,024 s")
+    expect(chart.locator("circle")).to_have_attribute("cx", "5")
+    page.evaluate("feed.samples.shift()")
+    page.clock.fast_forward(2100)
+    expect(page.locator(".ml-legend")).to_contain_text("最近 3 点")
+    expect(point).to_be_hidden()
+    expect(chart.locator("circle")).to_have_count(0)

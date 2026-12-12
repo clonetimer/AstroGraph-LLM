@@ -51,6 +51,51 @@ function searchGraph(data,{keyword,limit}) {
     note:'公开参考图谱尚未通过型号审核，仅供查找线索。'};
 }
 
+// Only count material-report fields. User-controlled excerpts, titles and filenames
+// never enter plugin outputs or workflow history.
+function materialReview(data) {
+  const review=data?.analysis?.result_log_review;
+  if(data.status!=='SUCCEEDED'||data.artifact_kind!=='RESULT_LOG_REVIEW'||
+     (data.analysis?.artifact_kind!==undefined&&data.analysis.artifact_kind!==data.artifact_kind)||
+     review?.schema_version!=='astrograph-result-log-root-cause-review.v1'||!Array.isArray(review.evidence))throw Error();
+  const counts={diagnosis_results:0,log_reports:0,references:0};
+  const seen=new Set();
+  for(const row of review.evidence) {
+    if(typeof row?.role!=='string'||!Object.hasOwn(counts,row.role)||typeof row.evidence_id!=='string'||
+       !/^[A-Za-z0-9_-]{1,80}$/.test(row.evidence_id)||seen.has(row.evidence_id))throw Error();
+    seen.add(row.evidence_id);
+    counts[row.role]++;
+  }
+  return {review,counts};
+}
+
+function reportEvidence(data) {
+  const {review,counts}=materialReview(data);
+  return {rows:[
+    ['证据总数',review.evidence.length],['诊断结果',counts.diagnosis_results],
+    ['运行日志',counts.log_reports],['参考资料',counts.references],
+  ],note:'仅统计本报告收录的证据条目，条数不代表证据强度。'};
+}
+
+function reportGaps(data) {
+  const {review}=materialReview(data);
+  const {candidates,evidence_gaps:gaps}=review;
+  if(!Array.isArray(candidates)||!Array.isArray(gaps)||gaps.some(g=>typeof g!=='string'||!g.trim()))throw Error();
+  let noLogs=0,noReferences=0;
+  for(const candidate of candidates) {
+    const logs=candidate?.log_evidence_ids, references=candidate?.reference_citation_ids;
+    if(typeof candidate?.fault_id!=='string'||!candidate.fault_id.trim()||
+       !Array.isArray(logs)||!Array.isArray(references)||
+       [...logs,...references].some(id=>typeof id!=='string'||!id.trim()))throw Error();
+    if(!logs.length)noLogs++;
+    if(!references.length)noReferences++;
+  }
+  return {rows:[
+    ['故障候选',candidates.length],['证据缺口',gaps.length],
+    ['未关联日志的候选',noLogs],['未关联参考资料的候选',noReferences],
+  ],note:'请回查报告中的缺口说明。已关联的条目仍需逐项核实。'};
+}
+
 // A plugin specifies its parameter type, fixed read endpoint, response schema and safe projection.
 // Only this local registry grants the dispatcher a callable route.
 const plugins = Object.freeze([
@@ -73,6 +118,19 @@ const plugins = Object.freeze([
     failure:'未能读取经过来源校验的公开图谱，请稍后重试。',
   },
 ]);
+
+// Keep the original work-mode shortcuts stable. The project registry additionally
+// offers the two report adapters, which use the same fixed read-only route.
+const reportAdapter={
+  input:'job', endpoint:id=>'/v1/platform/jobs/'+id+'/report', schema:'astrograph-upload-report.v1',
+  failure:'无法核对报告，请选择已完成且有权限查阅的材料分析任务。',
+};
+const projectTools=[
+  ...plugins,
+  {...reportAdapter,id:'report.evidence',name:'报告证据统计',description:'按诊断结果、运行日志和参考资料统计证据',project:reportEvidence},
+  {...reportAdapter,id:'report.gaps',name:'候选与证据缺口',description:'统计候选数、缺口及未关联日志或资料的候选',project:reportGaps},
+];
+export const toolCatalog=projectTools.map(({id,name,description,input})=>({id,name,description,input}));
 
 const reader = (api,signal) => path=>api(path,{method:'GET',cache:'no-store',signal});
 
@@ -100,7 +158,7 @@ function stepSummary(output) {
 }
 
 export async function executeToolStep({api,step,signal,current,members}) {
-  const plugin=plugins.find(p=>p.id===step?.kind);
+  const plugin=projectTools.find(p=>p.id===step?.kind);
   if (!plugin) throw new Error('该步骤不是已注册的只读工具。');
   const {job_id:jobId='',keyword=''}=step;
   const job=plugin.input==='job';

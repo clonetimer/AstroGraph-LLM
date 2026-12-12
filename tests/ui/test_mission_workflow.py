@@ -333,3 +333,29 @@ def test_cancel_during_save_keeps_first_receipt_and_stops_queue(workflow):
     page.evaluate("resumeSave()")
     expect(page.locator(".mw-preview")).to_be_hidden()
     assert page.evaluate("[calls,project.runs[0].step_id,dispose.canLeave()]") == [["diagnose"], "diagnose", True]
+
+
+def test_checkpoint_requires_completed_predecessors_and_resets_after_edit(workflow):
+    page = workflow
+    page.evaluate("""() => {
+      const steps=project.workflow.steps;
+      project.workflow.steps=[steps[3],{...steps[1], kind:'gate'},steps[5]];
+      start();
+    }""")
+    boxes = page.locator("[data-step]").get_by_role("checkbox")
+    gate = boxes.nth(1)
+    expect(gate).to_be_disabled()
+    boxes.first.check()
+    page.once("dialog", lambda dialog: dialog.accept())
+    gate.check()
+    button(page, "保存计划").click()
+    expect(gate).to_be_checked()
+    page.locator("[data-step] [data-edit]").first.click()
+    page.get_by_label("检索关键词").fill("蓄电池")
+    expect(gate).not_to_be_checked()
+    expect(gate).to_be_disabled()
+    button(page, "保存计划").click()
+    button(page, "预览批量执行").click()
+    expect(page.locator(".mw-preview li")).to_have_count(1)
+    expect(page.locator(".mw-preview")).to_contain_text("蓄电池")
+    assert not page.evaluate("calls")

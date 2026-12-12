@@ -21,13 +21,14 @@ function plot(container, rows, interval, unit) {
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', `仿真 ${start} 至 ${end} 秒，最小值 ${format(low)}，最大值 ${format(high)}，${valid.length} 个有效点`);
+  const xAt = t => end === start ? 220 : 5 + (t-start)*430/(end-start);
+  const yAt = value => high === low ? 77.5 : 145 - (value-low)*135/(high-low);
   let path = '';
   rows.forEach(({time_s, value, seq}, i) => {
     if (value === null) return;
     const last = rows[i-1];
     const joined = last && last.value !== null && last.seq+1 === seq && time_s-last.time_s === interval;
-    const x = end === start ? 220 : 5 + (time_s-start)*430/(end-start);
-    const y = high === low ? 77.5 : 145 - (value-low)*135/(high-low);
+    const x=xAt(time_s), y=yAt(value);
     path += (joined ? 'L' : 'M') + x + ' ' + y + 'l0 0';
   });
   const line = document.createElementNS(svg.namespaceURI, 'path');
@@ -42,6 +43,28 @@ function plot(container, rows, interval, unit) {
     times.append(label);
   }
   container.append(svg, times);
+  const guide=document.createElementNS(svg.namespaceURI,'line');
+  const dot=document.createElementNS(svg.namespaceURI,'circle');
+  guide.setAttribute('y2',155);
+  dot.setAttribute('r',5);
+  return {
+    mark(index) {
+      guide.remove();dot.remove();
+      const sample=rows[index];
+      if(!sample)return;
+      const x=xAt(sample.time_s);
+      guide.setAttribute('x1',x);guide.setAttribute('x2',x);
+      svg.append(guide);
+      if(sample.value===null)return;
+      dot.setAttribute('cx',x);dot.setAttribute('cy',yAt(sample.value));
+      svg.append(dot);
+    },
+    nearest(clientX) {
+      const box=svg.getBoundingClientRect(), x=(clientX-box.left)*440/box.width;
+      const distance=i=>Math.abs(xAt(rows[i].time_s)-x);
+      return rows.reduce((best,_,i)=>distance(i)<distance(best)?i:best,0);
+    }
+  };
 }
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -103,7 +126,7 @@ function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
     if(compare.disabled && !choices.hidden) message.textContent='请选择两个不同的窗口。';
   }
 
-  async function run(button,first,second,mode) {
+  async function run(button,first,second,mode,point) {
     if(!active() || !panel.contains(button) || !first || button.disabled)return;
     const rows=second?[first,second]:[first];
     operation?.abort();
@@ -114,11 +137,12 @@ function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
     }
     const ticket=operation=new AbortController();
     const origin=sessionKey;
-    const valid=()=>active() && !ticket.signal.aborted && origin===sessionKey &&
+    const valid=()=>active() && !ticket.signal.aborted && origin===sessionKey && (!point || point.current()) &&
       rows.every(row=>entries.get(row.requested.sha)?.key===row.key && inProject(row.jobId));
     if(!valid())return;
     button.disabled=true;
     message.textContent='';
+    point?.error('');
     try {
       if(mode==='report') {
         await openJob(first.jobId,first.requested,valid);
@@ -131,13 +155,16 @@ function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
         api:(path,options)=>api(path,{...options,signal:ticket.signal})
       })));
       if(!valid())return;
-      if(mode==='compare')renderComparison(windowComparison(...checked));
+      if(mode==='save')await point.save(checked[0],valid);
+      else if(mode==='compare')renderComparison(windowComparison(...checked));
       else await askWindow(checked,valid);
     }catch(error){
       if(valid()){
         clear();
-        message.textContent=[401,403].includes(error?.status)?'请重新登录或核对窗口访问权限。':
+        const reason=[401,403].includes(error?.status)?'请重新登录或核对窗口访问权限。':
           '窗口报告读取或绑定校验失败。请刷新会话后重试。';
+        if(point)point.error(reason);
+        else message.textContent=reason;
       }
     }finally{
       if(panel.contains(button))button.disabled=button===compare && primary.value===reference.value;
@@ -174,8 +201,9 @@ function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
     for(const row of rows){
       const {index,sha}=row.requested;
       if(indices.has(index))ambiguous.add(index);
-      if(hashes.has(sha))ambiguous.add(sha);
-      indices.add(index);hashes.add(sha);
+      const digest=typeof sha==='string'?sha.toLowerCase():null;
+      if(hashes.has(digest))ambiguous.add(digest);
+      indices.add(index);hashes.add(digest);
     }
     list.replaceChildren(...rows.map(row=>{
       const {index,sha}=row.requested;
@@ -183,11 +211,12 @@ function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
       item.className='ml-window-row';
       item.innerHTML='<div class="ml-windows"><button type="button"></button></div>';
       const button=item.querySelector('button');
-      if(!row.valid || ambiguous.has(index) || ambiguous.has(sha)){
+      if(!row.valid || ambiguous.has(index) || ambiguous.has(sha.toLowerCase())){
         button.disabled=true;
         button.textContent='窗口信息不完整，无法核对报告';
         return item;
       }
+      row.element=item;
       nextEntries.set(sha,row);
       button.textContent='窗口 '+index+' · '+format(row.end)+' s · '+(row.calls===0?'程序诊断':'诊断')+'报告 →';
       button.onclick=()=>run(button,row,null,'report');
@@ -212,10 +241,138 @@ function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
     if(retained){primary.value=selected;reference.value=compared;}
     else if(!choices.hidden){reference.selectedIndex=1;compare.disabled=false;}
   }
-  return {reset,update};
+  return {
+    reset,update,run,canAsk:typeof askWindow==='function',
+    at:t=>Array.from(entries.values()).filter(row=>row.requested.live.start<=t && t<=row.end),
+    mark:matched=>entries.forEach(row=>row.element.classList.toggle('ml-match',matched.includes(row)))
+  };
 }
 
-export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true}) {
+// An observation must occupy one unambiguous time slot before a user can link it.
+function validObservations(obs,data) {
+  const label=value=>typeof value==='string' && value.trim() && value.length<=256 && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(value);
+  return obs?.live_session_id===data.live_session_id && obs.telemetry_session_id===data.telemetry_session_id &&
+    label(obs.telemetry_session_id) && obs.sample_interval_s===secondsPerSample &&
+    Array.isArray(obs.channels) && obs.channels.every(c=>label(c?.key) && label(c.label) && (!c.unit || label(c.unit))) &&
+    new Set(obs.channels.map(c=>c.key)).size===obs.channels.length &&
+    Array.isArray(obs.samples) && obs.samples.every((s,i,rows)=>s?.values && typeof s.values==='object' &&
+      !Array.isArray(s.values) && Number.isSafeInteger(s.seq) && s.seq>=0 &&
+      s.time_s===s.seq*secondsPerSample && (!i || s.seq>rows[i-1].seq));
+}
+
+// Keep the cursor on an actual sample, even when the next poll shifts the chart.
+function sampleInspector(panel, windows, {active,saveCard,navigate,inProject}) {
+  const chart=panel.querySelector('.ml-chart'), point=panel.querySelector('.ml-point');
+  const hint=panel.querySelector('.ml-hint');
+  let selection, rows=[], cursor, source, describe;
+  function clear() {
+    selection=null;
+    cursor?.mark(-1);
+    windows.mark([]);
+    point.hidden=true;
+    point.replaceChildren();
+    hint.hidden=!cursor;
+  }
+  function choose(index) {
+    const sample=rows[index];
+    if(!sample || !cursor || !active())return;
+    const links=sample.value===null?[]:windows.at(sample.time_s);
+    const matches=links.filter(row=>inProject(row.jobId));
+    cursor.mark(index);
+    windows.mark(matches);
+    const key=JSON.stringify([source,sample,matches.map(row=>row.key),links.length]);
+    if(selection?.key===key)return;
+    const current=()=>active() && selection===selected;
+    const selected=selection={key,seq:sample.seq,current};
+    hint.hidden=true;
+    point.hidden=false;
+    point.innerHTML='<div class="ml-point-head"><span></span><strong></strong><button type="button" class="text-btn" aria-label="取消选点">取消选点</button></div>';
+    point.querySelector('span').textContent='采样 '+sample.seq+' · '+format(sample.time_s)+' s';
+    point.querySelector('strong').textContent=describe(sample);
+    point.querySelector('button').onclick=()=>{clear(); chart.focus()};
+    const info=document.createElement('small');
+    if(!matches.length){
+      info.textContent=sample.value===null?'无有效读数，无法关联报告。':links.length?
+        '对应窗口不在当前项目内。':'没有已完成且可核对的窗口覆盖该采样点。';
+      point.append(info);
+      return;
+    }
+    for(const row of matches){
+      const group=document.createElement('div'), title=document.createElement('span');
+      group.className='ml-point-link';
+      title.textContent='窗口 '+row.requested.index+' · '+format(row.requested.live.start)+' – '+format(row.end)+' s';
+      group.append(title);
+      const action=(name,label,mode)=>{
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='btn small';
+        button.setAttribute('data-point-'+name,'');
+        button.textContent=label;
+        button.onclick=()=>windows.run(button,row,null,mode,selected);
+        group.append(button);
+      };
+      action('report','查看报告','report');
+      if(windows.canAsk)action('ask','追问','ask');
+      if(saveCard && /^JOB-[A-F0-9]{24}$/.test(row.jobId))action('save','存入画布','save');
+      point.append(group);
+    }
+    point.append(info);
+    selected.error=msg=>{info.textContent=msg};
+    // Store the unrounded observation separately from the window decision.
+    const {channel,session,telemetry}=source;
+    selected.save=async (snapshot,valid)=>{
+      const reading=sample.value+(channel.unit?' '+channel.unit:'');
+      const card={
+        kind:'observation',job_id:snapshot.jobId,evidence_ids:[],
+        title:'仿真遥测 · '+sample.time_s+' s · '+Array.from(channel.label).slice(0,56).join(''),
+        body:[channel.label+' ('+channel.key+') · '+reading,
+          '采样序号 '+sample.seq+' · 仿真时间 '+sample.time_s+' s',
+          '窗口 '+snapshot.index+' · '+snapshot.interval+' · '+snapshot.jobId,
+          '仿真会话 '+session,'遥测会话 '+telemetry,'快照 SHA-256 '+snapshot.sha,
+          '记录来自仿真采样，时间落在该窗口内。单点读数不能作为故障定论。'].join('\n')
+      };
+      try {
+        const saved=await saveCard(card);
+        if(!valid())return;
+        info.textContent='已保存到当前项目。';
+        if(saved?.id && navigate){
+          const open=document.createElement('button');
+          open.type='button';open.className='text-btn';open.dataset.pointOpen='';
+          open.textContent='查看卡片';
+          open.onclick=()=>{if(current())navigate('board',saved.id)};
+          info.append(open);
+        }
+      } catch(error){
+        if(valid())info.textContent=error?.status===409?'项目已更新，请刷新后重试。':'卡片保存失败，请检查项目权限与容量。';
+      }
+    };
+  }
+  chart.onkeydown=event=>{
+    if(!cursor||event.altKey||event.metaKey||event.ctrlKey)return;
+    const at=rows.findIndex(row=>row.seq===selection?.seq),end=rows.length-1;
+    const options={Home:0,End:end,ArrowLeft:at<0?end:Math.max(0,at-1),ArrowRight:Math.min(end,at+1)};
+    if(event.key==='Escape')return clear();
+    if(!Object.hasOwn(options,event.key))return;
+    event.preventDefault();
+    choose(options[event.key]);
+  };
+  chart.onclick=event=>{
+    if(!cursor)return;
+    chart.focus({preventScroll:true});
+    choose(cursor.nearest(event.clientX));
+  };
+  function update(next,origin,display) {
+    source=origin; rows=next; describe=display;
+    cursor=plot(chart,rows,secondsPerSample,source.channel?.unit);
+    chart.tabIndex=cursor?0:-1;
+    const index=rows.findIndex(row=>row.seq===selection?.seq);
+    if(cursor && index>=0)choose(index);
+    else clear();
+  }
+  return {update,clear};
+}
+
+export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true,saveCard,navigate}) {
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', '实时仿真诊断');
   panel.innerHTML = `
@@ -225,7 +382,9 @@ export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true
       <section class="panel ml-trend">
         <div class="ml-top"><h2>遥测趋势</h2><select aria-label="遥测参数"></select></div>
         <div class="ml-legend"></div><div class="ml-reading"></div>
-        <div class="ml-chart"></div>
+        <div class="ml-chart" role="group" aria-label="遥测曲线，左右方向键选点，Home 与 End 定位首尾，Esc 取消"></div>
+        <div class="ml-hint" hidden>点按曲线或使用 ← → 选择采样点，查看关联窗口</div>
+        <div class="ml-point" aria-live="polite" hidden></div>
         <details><summary>查看采样明细</summary>
           <table><thead><tr><th>仿真时间（秒）</th><th>读数</th></tr></thead><tbody></tbody></table>
         </details>
@@ -253,6 +412,7 @@ export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true
   const active = () => !controller.signal.aborted && panel.parentNode === host && current();
   const read = suffix => api(sessions + '/' + suffix, {signal: controller.signal, cache:'no-store'});
   const windows=windowActions(panel,{api,active,openJob,askWindow,inProject});
+  const inspector=sampleInspector(panel,windows,{active,saveCard,navigate,inProject});
   let timer, session, telemetry, feed;
 
   function showChannel() {
@@ -267,12 +427,12 @@ export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true
     find('.ml-reading').textContent = latest ? describe(latest) : '';
     const kind = {measurement:'测量', derived:'计算', readback:'回读', command:'指令'}[channel?.kind];
     find('.ml-legend').textContent = latest ?
-      [kind, `仿真 ${format(latest.time_s)} s`, `最近 ${rows.length} 点`].filter(Boolean).join(' · ') : '';
+      ['最新读数',kind, `仿真 ${format(latest.time_s)} s`, `最近 ${rows.length} 点`].filter(Boolean).join(' · ') : '';
     const chart = find('.ml-chart');
-    plot(chart, rows, feed?.sample_interval_s, channel?.unit);
+    inspector.update(rows,{session,telemetry,channel},describe);
     if (!channel) chart.textContent = '遥测暂不可用，请刷新会话后重试。';
     find('details').hidden = !latest;
-    find('tbody').replaceChildren(...rows.reverse().map(r => {
+    find('tbody').replaceChildren(...rows.slice().reverse().map(r => {
       const tr = document.createElement('tr');
       tr.insertCell().textContent = format(r.time_s);
       tr.insertCell().textContent = describe(r);
@@ -328,6 +488,7 @@ export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true
           data.completed_windows !== data.windows.length || !Number.isFinite(data.rate) ||
           !Object.hasOwn(labels, data.status)) throw new Error('invalid session');
       if (session !== id || telemetry !== data.telemetry_session_id) {
+        inspector.clear();
         windows.reset();
         body.hidden = true;
         status.textContent = '正在同步会话与遥测…';
@@ -335,9 +496,7 @@ export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true
       let observations;
       try {
         const obs = await read(id + '/observations?limit=60');
-        if (obs?.live_session_id === id && obs.telemetry_session_id === data.telemetry_session_id &&
-            Array.isArray(obs.channels) && Array.isArray(obs.samples) && obs.sample_interval_s === secondsPerSample &&
-            obs.samples.every(s=>s?.values && Number.isFinite(s.time_s) && Number.isSafeInteger(s.seq))) observations = obs;
+        if (validObservations(obs,data)) observations = obs;
       } catch (error) {
         if ([401,403].includes(error.status)) throw error;
       }
@@ -361,8 +520,8 @@ export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true
       }
     }
   }
-  select.onchange = showChannel;
-  refresh.onclick = () => {windows.reset();poll(true);};
+  select.onchange = () => {inspector.clear(); showChannel()};
+  refresh.onclick = () => {inspector.clear();windows.reset();poll(true);};
   poll();
   return () => {
     clearTimeout(timer);

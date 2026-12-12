@@ -101,3 +101,8 @@
   .mission-workflow .mw-row [data-launch] {grid-column:2;justify-self:start}
   .mission-workflow .mw-actions {gap:7px}
 }
+.mission-workflow .mw-extra {justify-content:space-between;margin-top:10px}
+.mission-workflow .mw-extra button,.mission-workflow .mw-basis button {font-size:.86em}
+.mission-workflow .mw-basis {border-top:1px dashed var(--stroke);padding:8px 0 10px;color:var(--muted)}
+.mission-workflow .mw-basis summary {color:var(--accent);font-size:.82em;cursor:pointer}
+.mission-workflow .mw-basis button {padding:5px 10px 0 0}

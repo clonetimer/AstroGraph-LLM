@@ -373,3 +373,60 @@ def test_project_review_queue_filters_before_truncation(tmp_path, monkeypatch):
         assert client.get(queue).json()["items"] == []
         assert [row["job_id"] for row in client.get(scoped).json()["items"]] == [key]
         assert client.get(queue + "&space_id=missing").status_code == 404
+
+
+def test_registered_plugins_are_project_scoped_and_referenced_steps_keep_their_parameters():
+    with TestClient(create_app()) as client:
+        a, b = new_space(client), new_space(client, "另一项目")
+        root = f"{SPACES}/{a['id']}"
+        plugin = {"id": uuid4().hex, "kind": "graph.search", "keyword": "飞轮", "name": "飞轮资料", "enabled": True}
+        item = {**project_content("")["workflow"]["steps"][0], "kind": "graph.search",
+                "keyword": "飞轮", "plugin_id": plugin["id"]}
+        workflow = {"goal": "核对资料", "steps": [item]}
+        saved = client.put(root, json=payload(a, plugins=[plugin])).json()
+        assert saved["plugins"] == [plugin]
+        assert client.get(root + "/revision").json() == {"revision": saved["revision"]}
+        assert client.put(f"{SPACES}/{b['id']}", json=payload(b, workflow=workflow)).status_code == 409
+        linked = client.put(root, json=payload(saved, workflow=workflow)).json()
+        assert linked["workflow"] == workflow and linked["plugins"] == [plugin]
+        for edit in ([], [dict(plugin, keyword="另一关键词")], [dict(plugin, kind="report.gaps", keyword="")]):
+            assert client.put(root, json=payload(linked, plugins=edit)).status_code == 409
+        disabled = client.put(root, json=payload(linked, plugins=[dict(plugin, enabled=False)])).json()
+        assert not disabled["plugins"][0]["enabled"] and disabled["workflow"] == workflow
+        assert client.put(root, json=payload(disabled, plugins=[], workflow=None)).is_success
+
+
+def test_registry_rejects_external_targets_and_invalid_parameters_without_echo():
+    with TestClient(create_app()) as client:
+        space = new_space(client)
+        root = f"{SPACES}/{space['id']}"
+        plugin = {"id": uuid4().hex, "kind": "report.gaps", "keyword": "", "name": "检查缺口", "enabled": True}
+        valid = [dict(plugin, id=uuid4().hex, name=f"核查-{i}") for i in range(24)]
+        for bad in [
+            [plugin, plugin], [plugin, dict(plugin, id=uuid4().hex)], valid + [plugin],
+            [dict(plugin, url="private-marker")], [dict(plugin, kind="POST")], [dict(plugin, id="../")],
+            [dict(plugin, enabled=1)], [dict(plugin, name=" ")], [dict(plugin, keyword="非空")],
+            [dict(plugin, kind="graph.search")],
+        ]:
+            response = client.put(root, json=payload(space, plugins=bad))
+            assert response.status_code == 422 and "private-marker" not in response.text
+        assert client.put(root, json=payload(space, plugins=valid)).is_success
+        assert client.get(root + "/revision").json() == {"revision": 2}
+
+
+def test_model_step_basis_and_job_link_survive_legacy_put_and_block_silent_unlink():
+    with TestClient(create_app()) as client:
+        space = new_space(client)
+        root = f"{SPACES}/{space['id']}"
+        job = client.post(JOBS, json={"task": "核查历史异常"}).json()["job_id"]
+        basis = {"job_id": job, "reason": "原文提到转速异常", "evidence_ids": ["L-0001"]}
+        step = {**project_content("")["workflow"]["steps"][0], "kind": "manual", "basis": basis}
+        def put_step(data):
+            return client.put(root, json=payload(space, job_ids=[job], workflow={"goal": "目标", "steps": [data]}))
+        for changed in (dict(basis, job_id=MISSING_JOB), dict(basis, reason=""),
+                        dict(basis, evidence_ids=[]), dict(basis, evidence_ids=["L-0001", "L-0001"])):
+            assert put_step(dict(step, basis=changed)).status_code == 422
+        saved = put_step(step).json()
+        legacy = client.put(root, json=payload(saved, note="保留模型依据")).json()
+        assert legacy["workflow"]["steps"] == [step]
+        assert client.put(root, json=payload(legacy, job_ids=[])).status_code == 409

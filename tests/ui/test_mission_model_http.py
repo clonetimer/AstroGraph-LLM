@@ -25,11 +25,22 @@ def model_messages(monkeypatch):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             data = json.loads(request["messages"][-1]["content"])["payload"]
             received.append(data)
-            explanation = ("两条日志的时间先后不能确证根因，还需要同工况的对照证据。"
-                           if data["previous_questions"] else "先记录到电流升高，随后出现绕组温度上升。")
-            claims = [{"text": "合成回执。"+explanation,
-                       "citation_ids": [row["evidence_id"] for row in data["evidence"]]}]
-            message = {"role": "assistant", "content": json.dumps({"claims": claims})}
+            if "goal" in data:
+                ids = [row["evidence_id"] for row in data["evidence"]]
+                content = {"steps": [
+                    {"kind": "report", "title": "对照电流与绕组温度的时序", "keyword": "",
+                     "reason": "先核对两项观测的采样时间和工况，再解释变化。", "evidence_ids": ids},
+                    {"kind": "graph.search", "title": "查找反作用轮参考资料", "keyword": "反作用轮",
+                     "reason": "查找可能影响电流的因素，作为待核查线索。", "evidence_ids": ids[:1]},
+                    {"kind": "manual", "title": "补充同工况记录", "keyword": "",
+                     "reason": "现有片段不足以确认根因。", "evidence_ids": ids[-1:]},
+                ]}
+            else:
+                explanation = ("两条日志的时间先后不能确证根因，还需要同工况的对照证据。"
+                               if data["previous_questions"] else "先记录到电流升高，随后出现绕组温度上升。")
+                content = {"claims": [{"text": "合成回执。"+explanation,
+                                       "citation_ids": [row["evidence_id"] for row in data["evidence"]]}]}
+            message = {"role": "assistant", "content": json.dumps(content)}
             body = json.dumps({"choices": [{"message": message, "finish_reason": "stop"}]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

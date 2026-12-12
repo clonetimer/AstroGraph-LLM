@@ -233,7 +233,7 @@ export async function connectSpaces({api,selected,canEdit,current,canLeave,chang
     submit.type='submit';
     if(project){
       const remove=button('删除项目',async()=>{
-        if(!confirm('删除此项目及其中的计划、调用记录、卡片、笔记和问答摘录？原任务、诊断报告和其他项目均会保留。')||!canLeave())return;
+        if(!confirm('删除此项目及其中的计划、插件配置、调用记录、卡片、笔记和问答摘录？原任务、诊断报告和其他项目均会保留。')||!canLeave())return;
         try{
           await write(()=>api(base+'/'+project.id+'?revision='+project.revision,{method:'DELETE'}));
           if(!visible())return;
@@ -267,9 +267,18 @@ export async function connectSpaces({api,selected,canEdit,current,canLeave,chang
         }
         if(project.workflow){
           const old=project.workflow.steps;
-          const steps=old.map(x=>retained(x)?x:{...x,job_id:'',done:false});
-          const count=old.filter(x=>!retained(x)).length;
-          if(count)removed.push(count+' 个计划步骤的任务绑定及完成标记');
+          let resetGates=false;
+          const steps=old.map(x=>{
+            const detached=!retained(x),lostSource=x.basis&&!retained(x.basis);
+            if(!detached&&!lostSource)return resetGates&&x.kind==='gate'&&x.done?{...x,done:false}:x;
+            resetGates=true;
+            const step={...x,done:false};
+            if(detached)step.job_id='';
+            if(lostSource)delete step.basis;
+            return step;
+          });
+          const count=steps.filter((x,i)=>x!==old[i]).length;
+          if(count)removed.push(count+' 个计划步骤的任务关联、建议依据和完成标记');
           patch.workflow={...project.workflow,steps};
         }
         if(removed.length&&!confirm('解除关联将移除本项目的 '+removed.join('、')+'。原任务及报告保留，继续？'))return;
