@@ -1,6 +1,6 @@
 # 卫星故障诊断工作台
 
-从 `/platform` 打开事件中心。前四张图使用随仓库提供的反作用轮合成案例和规则引擎。图中任务编号和报告摘要由隔离测试服务生成。
+从 `/platform` 打开事件中心。材料分析与问答示例使用随仓库提供的反作用轮合成案例，以规则引擎生成基础报告。图中任务编号和报告摘要由隔离测试服务生成。
 
 ![首次研判入口](../screenshots/mission/welcome.png)
 
@@ -15,11 +15,32 @@
 
 ## 聊天模式
 
-在报告中点击“追问证据”，或在聊天模式中选择已完成的任务。回答来自当前报告的结构化字段和关键词检索。询问“为什么证据不足”会优先展示报告列出的证据缺口。模型引用只在大模型报告中提供，未通过校验的模型内容不会成为回答。
+### 本地检索与证据对照
 
-点击回答下方的证据编号查看原文。支持编辑问题、复制带来源的回答和清空问答。Enter 发送，Shift + Enter 换行。切换同一报告的页面保留草稿，切换任务、窗口、账户或刷新页面会清空对话。聊天输入不创建任务，不调用工具，不直接向模型发送新请求。
+打开“聊天模式”，选择最近的报告。也可以从决策报告点击“追问证据”，或在原文定位弹窗点击“带入问答”。问答默认使用本地检索，直接读取报告中的候选、证据缺口和原文。在“模型引用”中查看的是生成这份报告时保留的模型陈述。
 
-![聊天与引用定位](../screenshots/mission/chat.png)
+1. 在证据栏输入文件名、参数名或原文关键词，按诊断结果、运行日志、参考资料筛选。手机上点击“证据栏”展开，选好后收起即可回到输入框。
+2. 勾选两条原文，点击“对照摘录”。也可点击回答下的“选用引用”，将可定位的引用带入下一次提问。
+3. 点击回复中的引用编号可查看文件、原文位置和摘录。支持编辑问题、复制带来源的回答和清空问答。Enter 提交，Shift + Enter 换行。
+
+![聊天、原文定位与证据栏](../screenshots/mission/chat.png)
+
+### 按选定的证据追问模型
+
+使用本仓库的 FastAPI 工作台时，分析人员和管理员可在已完成的材料报告中选择可用模型。模型配置沿用 [README 第 7 节](../../README.md) 的流程。只读用户和仅具复核权限的用户可使用本地检索。单独构建的静态前端与仿真窗口保留本地检索。
+
+1. 例如，在反作用轮示例中勾选电流变化和绕组温度变化的两条日志。在输入框左下角将“本地检索”切换到已配置的模型，输入“选取的两条日志有何联系？”。
+2. 点击发送后核对模型名称、问题、原文编号与摘录。每次可选 1 至 6 条，每条至多 420 字。要继续追问，可一并发送同一模型最近 3 个成功提问，也可以取消勾选。确认前可以返回修改。
+3. 点击“确认发送”后，平台按所选编号从当前报告读取原文。模型收到问题、允许带入的前问及所选证据编号与摘录，不会自动收到其他材料、完整报告或先前回答。请在发送前确认这些内容适合交给所选模型服务。
+4. 回答中的引用必须来自本次勾选范围。引用编号匹配只表明可以回查出处，内容是否得到原文支持仍需人工核验。追问不改写报告、不启动诊断，也不调用工具。
+
+切换同一报告的页面保留草稿。点击“停止等待”或离开问答页后，界面忽略迟到的回复，服务端可能仍在处理已经发送的请求。切换任务、窗口、账号或刷新页面会清空当前对话与选材。
+
+以下两张图通过真实浏览器、本地平台和本机模拟模型服务生成。合成回执仅用于验收交互。
+
+![发送前核对本次问题、前问和原文](../screenshots/mission/model-preview.png)
+
+![通过引用校验的合成回执](../screenshots/mission/model-answer.png)
 
 ## 工作模式下的工具调用
 
@@ -29,7 +50,11 @@
 | 专家复核进度 | 已生成报告的材料任务 | 已复核与待复核数量、版本、报告摘要 |
 | 公开图谱检索 | 关键词和显示上限 | 参考图谱中关联的主题和出处，尚需型号审核 |
 
-调用前核对任务编号。调用明细显示工具标识、参数、接口、时间和耗时。工具目录可筛选其他登记项，目录本身不授予执行能力。新增只读工具时，在 `mission_tools.js` 登记固定端点、参数类型、响应版本和可显示字段。来自报告或远程目录的文本不作为代码执行。
+调用前核对任务编号。调用明细显示工具标识、参数、接口、时间和耗时。
+
+“调用记录”保留当前页最近 8 次查询。点击“查看并回填”可查看当时的结果并恢复输入，点击“重新查询”才会发送新的请求。结果可复制，失败后可重试。切换工具会保留记录，切换任务、离开本页或清空记录后移除。
+
+工具目录可筛选其他登记项，目录本身不授予执行能力。新增只读工具时，在 `mission_tools.js` 登记固定端点、参数类型、响应版本和可显示字段。来自报告或远程目录的文本不作为代码执行。
 
 ![复核查询与调用明细入口](../screenshots/mission/tools.png)
 
@@ -63,22 +88,22 @@ python scripts/build_mission_frontend.py dist/mission --extensions
 
 ## 验收方法
 
-按 [README](../../README.md) 安装依赖和 Chromium。在 Windows 上运行 `./run_p0_acceptance_windows.ps1 -RealBrowserHTTP` 可检查主要交互。也可在已安装依赖的环境中直接运行以下命令，同时保留六张界面截图。
+按 [README](../../README.md) 安装依赖和 Chromium。在 Windows 上运行 `./run_p0_acceptance_windows.ps1 -RealBrowserHTTP` 可检查主要交互。也可在已安装依赖的环境中直接运行以下命令，同时保留八张界面截图。
 
 ```powershell
 $env:ASTROGRAPH_MODE_SCREENSHOTS = "runs/mission-screenshots"
-python -m pytest -q tests/ui/test_mission_modes.py
+python -m pytest -q tests/ui/test_mission_modes.py tests/ui/test_mission_model_http.py
 ```
 
-测试在本地启动隔离的 HTTP 服务，扩展接口使用合成回执。测试会核对聊天期间没有写请求、切换任务会清空问答、确认前只生成草案、错配窗口无法打开，以及旧请求的响应不会覆盖当前任务。
+测试在本地启动隔离的 HTTP 服务，扩展接口使用合成回执。测试会核对本地检索期间没有写请求、模型追问只发送选定内容、切换任务会清空问答、插件确认前只生成草案、错配窗口无法打开，以及旧请求的响应不会覆盖当前任务。
 
 ## 设计参考
 
 | 参考 | 在本项目中的应用 |
 | --- | --- |
-| [ClawsGO Science](https://clawsgo.cn/) 与 [ScienceOra](https://www.scienceora.ai/portal/) | 用最近任务恢复上下文，沿报告引用回查材料 |
-| [Element Plus X](https://element-plus-x.com/en/components/editorSender/) 与 [Ant Design X Vue](https://ant-design-x-vue.netlify.app/) | 可编辑问题模板、按角色添加附件、快捷追问 |
-| [CopilotKit](https://www.copilotkit.ai/) 与 [ObjectUI](https://github.com/objectstack-ai/objectui) | 绑定当前任务，按工具定义展示参数、结果及确认步骤 |
-| [Lobe UI](https://github.com/lobehub/lobe-ui) 与 [TDesign Chat](https://tdesign.tencent.com/react-chat/getting-started) | 分离消息正文和操作，统一界面控件及深浅主题 |
+| [ClawsGO Science](https://clawsgo.cn/) 与 [ScienceOra](https://www.scienceora.ai/portal/) | 从最近报告继续，沿引用回查原文，对照证据与调用记录 |
+| [Element Plus X](https://element-plus-x.com/en/components/editorSender/) 与 [Ant Design X Vue](https://ant-design-x-vue.netlify.app/) | 可编辑问题模板、分组附件、证据标签和发送前预览 |
+| [CopilotKit](https://www.copilotkit.ai/) 与 [ObjectUI](https://github.com/objectstack-ai/objectui) | 绑定当前任务，按工具定义展示参数、结果和耗时，手动回填与确认 |
+| [Lobe UI](https://github.com/lobehub/lobe-ui) 与 [TDesign Chat](https://tdesign.tencent.com/react-chat/getting-started) | 分离消息正文、引用与操作，支持停止等待、重新核对及深浅主题 |
 
 保留原生 JavaScript、CSS 和 FastAPI 交付方式。浏览器运行时无需连接上述网站。

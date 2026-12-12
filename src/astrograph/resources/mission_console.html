@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <title>AstroGraph · 智能故障分析</title>
-  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-workspace" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-evidence" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_evidence.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_chat.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_tools.css" />
 </head>
 <body data-theme="dark" data-size="standard">
   <div class="layout" id="layout">
@@ -109,12 +112,14 @@
         </section>
         <section class="screen" id="screen-assistant" aria-label="智能助理">
           <div id="chat-empty" class="panel">
+            <svg class="chat-emblem line-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-6 4zM7 9h10m-10 4h6"/></svg>
             <h1>从一份报告开始追问</h1>
             <p>选择已完成的任务，查看候选原因、日志原文和待补证据。</p>
             <div class="head-actions">
               <button type="button" class="btn primary" id="quick-history">选择报告</button>
               <button type="button" class="btn" id="chat-add-material" data-min-role="operator">新建分析</button>
             </div>
+            <section id="chat-recent" aria-label="最近可查阅的报告" hidden></section>
           </div>
           <div id="chat-workspace" hidden>
             <header class="chat-context">
@@ -122,10 +127,16 @@
               <div class="head-actions">
                 <button type="button" class="btn small" id="chat-switch">切换报告</button>
                 <button type="button" class="btn small" id="chat-open-report">查看报告</button>
+                <button type="button" class="btn small" id="dock-toggle" aria-expanded="false" aria-controls="chat-dock" hidden>
+                  <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16M7 9h3m-3 4h3"/></svg>证据栏
+                </button>
               </div>
             </header>
+            <div class="chat-grid">
+            <div class="chat-thread">
             <div class="conversation" id="conversation" role="log" aria-label="当前报告问答" aria-live="polite" aria-relevant="additions"></div>
             <div class="composer-wrap">
+              <div id="chat-progress" role="status" hidden></div>
               <div class="welcome-prompts" aria-label="常用问题">
                 <button type="button" data-chat-suggest="当前报告有哪些可能原因？">可能原因</button>
                 <button type="button" data-chat-suggest="有哪些日志和文献证据？">日志与文献</button>
@@ -135,13 +146,22 @@
                 <button type="button" id="chat-model" data-chat-suggest="大模型给出了哪些判断和引用？">模型引用</button>
               </div>
               <form id="chat-form" class="composer">
+                <div id="chat-selected" aria-label="选中的证据" hidden></div>
                 <textarea id="chat-text" rows="2" maxlength="700" placeholder="询问原因、证据缺口，或输入证据编号、关键词…" aria-label="针对当前报告提问" aria-describedby="chat-note"></textarea>
                 <div class="composer-bottom">
+                  <select class="toolbar-select" id="chat-engine" aria-label="选择问答方式" hidden><option value="">本地检索</option></select>
                   <span id="chat-note">仅检索当前报告 · Shift + Enter 换行</span>
                   <button type="button" class="text-btn" id="chat-clear">清空问答</button>
-                  <button type="submit" class="send-btn" aria-label="发送问题" disabled>↑</button>
+                  <button type="submit" class="send-btn" aria-label="发送问题" disabled><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
                 </div>
               </form>
+            </div>
+            </div>
+            <aside id="chat-dock" class="evidence-dock" aria-label="对照报告证据" hidden>
+              <header><h2>报告证据 <small id="dock-total"></small></h2><button type="button" id="dock-close" class="text-btn" aria-label="收起证据栏">×</button></header>
+              <div id="dock-items"></div>
+              <button type="button" id="dock-done" class="btn primary">返回问答</button>
+            </aside>
             </div>
           </div>
         </section>
@@ -287,6 +307,16 @@
       </div>
     </div>
   </div>
+  <dialog id="chat-preview" class="modal" aria-labelledby="preview-title">
+    <header><h2 id="preview-title">核对发给模型的内容</h2></header>
+    <p id="preview-engine"></p>
+    <div id="preview-body"></div>
+    <p class="preview-note">发送后，模型服务会收到上方问题和选中的摘录。模型回答仅供复核，不会改写报告或调用工具。</p>
+    <div class="head-actions">
+      <button id="preview-back" class="btn" type="button" autofocus>返回修改</button>
+      <button id="preview-send" class="btn primary" type="button">确认发送</button>
+    </div>
+  </dialog>
   <dialog class="modal" id="task-picker" aria-labelledby="picker-title">
     <div class="panel-head"><h2 id="picker-title">搜索任务</h2><button class="btn small" type="button" id="picker-close">关闭</button></div>
     <input type="search" id="picker-query" placeholder="输入任务、故障名称或编号" aria-label="搜索最近任务" maxlength="120" autocomplete="off" autofocus />
@@ -300,10 +330,11 @@
     <div class="evidence-detail-head"><h2 id="evidence-detail-title">证据原文定位</h2><button type="button" class="btn small" id="evidence-detail-close">关闭</button></div>
     <dl class="evidence-source-meta" id="evidence-source-meta"></dl>
     <div class="evidence-quote-title" id="evidence-quote-title">报告保留的原文摘录</div><blockquote id="evidence-source-quote" class="evidence-source-quote"></blockquote>
+    <button type="button" class="btn" id="source-to-chat" hidden>带入问答</button>
     <p class="evidence-source-boundary">这里只显示报告保留的原文片段；请以原始文件和适用设备资料核验。</p>
   </dialog>
   <dialog class="modal" id="demo-modal"><h2>载入演示案例</h2><div id="demo-list"></div><form method="dialog"><button class="btn">关闭</button></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-workspace"></script>
+  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-evidence"></script>
 </body>
 </html>

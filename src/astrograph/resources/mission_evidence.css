@@ -1,0 +1,62 @@
+/* The shell owns dock height, width and scrolling. */
+.ev-browser {
+  width:100%; min-width:0; color:var(--text); overflow-wrap:anywhere;
+  font-size:.89em; line-height:1.55;
+}
+.ev-browser button {
+  background:none; border:0; border-radius:6px; padding:5px 6px; min-height:32px;
+  color:var(--accent); font-size:.91em;
+}
+.ev-browser button:not(:disabled):hover, .ev-browser button[aria-pressed=true] {
+  background:var(--tint);
+}
+.ev-browser button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--accent) }
+.ev-filters {
+  display:grid; grid-template-columns:minmax(0,1fr) min(7.5em,42%); gap:7px;
+}
+.ev-filters input,.ev-filters select {
+  min-width:0; width:100%; height:38px; padding:0 8px; font-size:.95em;
+  color:var(--text); background:var(--panel); border:1px solid var(--stroke); border-radius:9px;
+}
+.ev-filters input::placeholder { color:var(--muted) }
+.ev-actions, .ev-foot { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
+.ev-actions { margin:6px 0 8px }
+.ev-actions [role=status] { margin-right:auto; color:var(--muted); font-size:.9em }
+.ev-limit, .ev-foot span { font-size:.88em; color:var(--attention) }
+.ev-limit { margin:0 0 8px }
+.ev-list { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+.ev-card {
+  --source-color:var(--muted);
+  background:var(--panel); border:1px solid var(--stroke); border-radius:11px; padding:9px 12px 5px;
+}
+.ev-card[data-role=diagnosis_results] { --source-color:var(--accent) }
+.ev-card[data-role=log_reports] { --source-color:var(--positive) }
+.ev-card[data-role=references] { --source-color:var(--attention) }
+.ev-card.is-chosen {
+  border-color:var(--accent); background:color-mix(in srgb, var(--accent) 4%,var(--panel));
+}
+.ev-card label { display:flex; gap:8px; align-items:center; min-height:30px; cursor:pointer }
+.ev-card label:has(:disabled) { cursor:default }
+.ev-card label span {
+  background:color-mix(in srgb, var(--source-color) 10%,var(--panel)); color:var(--source-color);
+  flex:none; border-radius:5px; padding:2px 6px; font-weight:600; font-size:.88em;
+}
+.ev-card code { min-width:0; color:var(--muted); font-size:.9em }
+.ev-card input { accent-color:var(--accent); margin:0 0 0 auto; width:17px; height:17px; cursor:inherit; flex:none }
+.ev-location { color:var(--muted); margin:3px 0 6px; font-size:.9em }
+.ev-card:not(.is-open) :is(.ev-location,code) {
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.ev-quote { margin:0; white-space:pre-wrap; line-height:1.7; tab-size:2 }
+.ev-card:not(.is-open) .ev-quote {
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;
+}
+.ev-foot { margin:4px -6px 0; justify-content:space-between }
+.ev-foot [data-ask] { margin-left:auto }
+.ev-foot [aria-expanded] { color:var(--muted) }
+.ev-foot span { margin:0 6px }
+.ev-empty { text-align:center; color:var(--muted); padding:24px 0 }
+.ev-empty p { margin:0 0 6px }
+@media (pointer:coarse) {
+  .ev-browser button, .ev-card label { min-height:40px }
+}

@@ -88,12 +88,76 @@ function showResult(host,result) {
   const body=fields(result.rows);
   host.replaceChildren(body,element('p',result.note));
   if (!result.hits) return;
-  if (!result.hits.length) host.append(element('p','没有匹配主题，请尝试较短的关键词。'));
+  if (!result.hits.length) {
+    const empty=element('p','没有匹配主题。可以去掉型号或单位，改用部件名称检索。');
+    empty.className='tools-empty';
+    host.prepend(empty);
+  }
   for (const hit of result.hits) {
     const item=document.createElement('article');
     item.append(element('strong',hit.title),element('p',hit.summary),element('small',hit.source));
     host.append(item);
   }
+}
+
+const HISTORY_LIMIT=8;
+
+function traceRows({plugin,parameter,started,elapsed}) {
+  return [
+    ['工具标识',plugin.id],['请求','GET '+plugin.endpoint(parameter.jobId)],
+    ['参数',parameter.jobId || parameter.keyword+' · 最多 '+parameter.limit+' 项'],
+    ['调用时间',started.toLocaleString('zh-CN',{hour12:false})],['耗时',elapsed+' ms'],
+  ];
+}
+
+// Copy only the projected fields shown to the user, never the raw API response.
+function copyText(record) {
+  const {plugin,output}=record;
+  const rows=[plugin.name,...traceRows(record).map(row=>row.join(' · ')),
+    ...output.rows.map(row=>row.join(' · ')),output.note];
+  for (const hit of output.hits||[]) rows.push('',hit.title,hit.summary,hit.source);
+  return rows.join('\n');
+}
+
+// The list holds only the latest projected results for this mount. No browser storage.
+function bindHistory(container,jump,restore) {
+  const list=container.querySelector('ol');
+  const clear=container.querySelector('button');
+  const count=container.querySelector('span');
+  function sync(){
+    count.textContent=String(list.childElementCount);
+    clear.hidden=!list.childElementCount;
+    jump.hidden=clear.hidden;
+  }
+  jump.onclick=()=>{
+    list.querySelector('button')?.focus({preventScroll:true});
+    container.scrollIntoView({block:'center'});
+  };
+  clear.onclick=()=>{
+    list.replaceChildren();
+    sync();
+    restore(null);
+  };
+  sync();
+  return record=>{
+    const {plugin,parameter,output,started,elapsed}=record;
+    const entry=element('li','');
+    const button=element('button','');
+    button.type='button';
+    button.dataset.state=output?'success':'error';
+    const title=element('strong',plugin.name);
+    const badge=element('span',output?'成功':'失败');
+    const detail=element('small',parameter.jobId || parameter.keyword+' · 最多 '+parameter.limit+' 项');
+    const time=element('small',started.toLocaleTimeString('zh-CN',{hour12:false})+' · '+elapsed+' ms');
+    const action=element('span','查看并回填');
+    button.append(title,badge,detail,time,action);
+    button.onclick=()=>restore(record);
+    entry.append(button);
+    list.prepend(entry);
+    if (list.childElementCount>HISTORY_LIMIT) list.lastElementChild.remove();
+    list.scrollTop=0;
+    sync();
+  };
 }
 
 function bindCatalog(container,read,active) {
@@ -141,7 +205,10 @@ function bindCatalog(container,read,active) {
 
 export function mountTools({host,api,current,jobId,chooseJob}) {
   host.innerHTML=`
-    <div class="screen-head"><h1>工具调用</h1><span class="chip">只读查询</span></div>
+    <div class="screen-head">
+      <h1>工具调用</h1><span class="chip">只读查询</span>
+      <button class="btn small" type="button" data-jump-history hidden>调用记录 ↓</button>
+    </div>
     <div class="tools-layout">
       <section class="panel tools-choices" aria-label="可调用工具"><h2>可调用工具</h2></section>
       <section class="panel tools-runner">
@@ -159,10 +226,20 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
           <button type="submit" class="btn primary">调用工具</button>
         </form>
         <div class="tools-output">
-          <h3>调用结果</h3><div role="status"></div>
+          <div class="tools-result-head">
+            <h3>调用结果</h3><div role="status"></div>
+            <button type="button" class="btn small" data-copy-result hidden>复制结果</button>
+          </div>
+          <div class="tools-feedback" aria-live="polite"></div>
           <div class="tools-result"></div>
           <details class="tools-trace" hidden><summary>调用明细</summary></details>
         </div>
+      </section>
+      <section class="panel tools-history" aria-label="本次调用记录">
+        <header><h2>调用记录 <span></span></h2>
+          <button type="button" hidden>清空记录</button></header>
+        <p>仅保留最近 ${HISTORY_LIMIT} 次。离开本页或切换任务后清空。</p>
+        <ol></ol>
       </section>
     </div>
     <details class="panel tools-catalog">
@@ -180,12 +257,18 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
   const choices=find('.tools-choices'), form=find('form');
   const job=find('.tools-job'), search=find('.tools-search'), keyword=find('.tools-search input');
   const limit=find('select'), run=find('button[type=submit]');
-  const status=find('.tools-output [role=status]'), result=find('.tools-result'), trace=find('.tools-trace');
+  const status=find('.tools-result-head [role=status]'), result=find('.tools-result'), trace=find('.tools-trace');
+  const copy=find('[data-copy-result]'), feedback=find('.tools-feedback');
   const hasJob=typeof jobId==='string' && JOB_ID.test(jobId);
-  let selected, revision=0;
+  let selected, revision=0, historical=false;
 
   function resetResult() {
     revision++;
+    historical=false;
+    copy.hidden=true;
+    copy.onclick=null;
+    feedback.textContent='';
+    status.removeAttribute('data-state');
     result.replaceChildren();
     trace.querySelector('dl')?.remove();
     trace.hidden=true;
@@ -194,7 +277,51 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
     run.disabled=needsJob;
     run.textContent='调用工具';
     status.textContent=needsJob?'请先选择任务。':'等待调用';
+    if (!needsJob) feedback.textContent=selected.input==='job'
+      ? '核对任务编号后点击“调用工具”，查看当前状态。'
+      : '输入关键词或选择示例，然后点击“调用工具”。';
   }
+  function display(record,fromHistory=false) {
+    historical=fromHistory;
+    const {plugin,output}=record;
+    const label=fromHistory?'历史记录 · '+record.started.toLocaleTimeString('zh-CN',{hour12:false})+' · ':'';
+    run.disabled=false;
+    run.textContent=output?(fromHistory?'重新查询':'再次调用'):'重试';
+    status.dataset.state=output?'success':'error';
+    status.textContent=label+(output?'调用完成':'调用失败');
+    feedback.textContent=output?'':plugin.failure;
+    trace.hidden=false;
+    trace.append(fields(traceRows(record)));
+    if (output) {
+      showResult(result,output);
+      copy.hidden=false;
+      const stamp=revision;
+      copy.onclick=async()=>{
+        if (!active()||stamp!==revision) return;
+        try {
+          await navigator.clipboard.writeText(copyText(record));
+          if (active()&&stamp===revision) feedback.textContent='已复制调用结果及来源。';
+        } catch {
+          if (active()&&stamp===revision) feedback.textContent='无法写入剪贴板，请手动选择并复制结果。';
+        }
+      };
+    }
+  }
+  const remember=bindHistory(find('.tools-history'),find('[data-jump-history]'),record=>{
+    if (!active()) return;
+    if (!record) {
+      if (historical) resetResult();
+      return;
+    }
+    select(record.plugin);
+    if (record.plugin.input==='search') {
+      keyword.value=record.parameter.keyword;
+      limit.value=String(record.parameter.limit);
+    }
+    display(record,true);
+    run.focus({preventScroll:true});
+    form.scrollIntoView({block:'center'});
+  });
   function select(plugin) {
     selected=plugin;
     host.dataset.selectedTool=plugin.id;
@@ -236,6 +363,7 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
     if (plugin.input==='search' && (!parameter.keyword||parameter.keyword.length>64
         || ![5,10,30].includes(parameter.limit))) {
       status.textContent='请输入 1 至 64 个字符的关键词，并选择显示上限。';
+      feedback.textContent='';
       keyword.focus();
       return;
     }
@@ -245,29 +373,22 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
     run.disabled=true;
     run.textContent='调用中…';
     status.textContent='正在读取…';
-    const started=new Date();
+    feedback.textContent='';
+    const started=new Date(), startTime=performance.now();
+    let output;
     try {
       const data=await read(path);
       if (!valid()) return;
       if (data?.schema_version!==plugin.schema || (plugin.input==='job' && data.job_id!==jobId)) throw new Error();
-      showResult(result,plugin.project(data,parameter));
-      status.textContent='调用完成';
+      output=plugin.project(data,parameter);
     } catch {
-      if (!valid()) return;
-      status.textContent=plugin.failure;
-    } finally {
-      if (valid()) {
-        run.disabled=false;
-        run.textContent='再次调用';
-        trace.hidden=false;
-        trace.append(fields([
-          ['工具标识',plugin.id],['请求','GET '+path],
-          ['参数',plugin.input==='job'?jobId:parameter.keyword+' · 最多 '+parameter.limit+' 项'],
-          ['调用时间',started.toLocaleString('zh-CN',{hour12:false})],
-          ['耗时',Date.now()-started.getTime()+' ms'],
-        ]));
-      }
+      // Use the plugin's public failure hint instead of displaying server details.
+      output=null;
     }
+    if (!valid()) return;
+    const record={plugin,parameter,started,elapsed:Math.round(performance.now()-startTime),output};
+    display(record);
+    remember(record);
   };
   bindCatalog(find('.tools-catalog'),read,active);
   return ()=>controller.abort();

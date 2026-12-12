@@ -1,6 +1,6 @@
 /* AstroGraph Mission Console · live API only, no simulated diagnosis or LLM text.
  * Authentication: in-memory bearer credential; HttpOnly expert cookie + CSRF.
- * Evidence-grounded chat: deterministic views over the immutable job report.
+ * Local report lookup by default. Model follow-ups require an explicit evidence preview.
  */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -40,6 +40,10 @@ function useView(view){
       setAnalysisProcess('','预检已暂停','返回材料分析后重新预检');
       S.resumePreflight=true;
     }
+  }
+  if(view!=='assistant'){
+    ++chatVersion;
+    chatSession?.pause();
   }
   syncMode(view);
   $$('.screen').forEach(el=>el.classList.toggle('active',el.id==='screen-'+view));
@@ -567,7 +571,8 @@ async function openJob(id,destination='report',current=()=>true,requested=null){
     snapshot=await loadWindow({api,jobId:id,current:valid,requested});
     if(!valid())return null;
   }else if(requested)throw new Error('该任务没有绑定的诊断窗口');
-  if(S.report?.job_id!==id||snapshot?.sha!==S.snapshot?.sha)resetConversation();
+  const changedEvidence=chatSession && JSON.stringify(findings())!==JSON.stringify(report.analysis?.result_log_review?.evidence||[]);
+  if(S.report?.job_id!==id||snapshot?.sha!==S.snapshot?.sha||changedEvidence)resetConversation();
   S.snapshot=snapshot;
   S.report=report;remember(id);S.selectedEvent=id;S.reportTab='conclusion';
   $$('[data-report-tab]').forEach(b=>b.classList.toggle('active',b.dataset.reportTab==='conclusion'));
@@ -655,6 +660,16 @@ function showCitationSource(e,title){
  $('#evidence-source-quote').innerHTML=emphasizeEvidence(e.excerpt||'');
  const boundaries={uploaded_reference:'这是本次上传资料的检索片段，不是当前卫星遥测或已审核的型号级结论。请以原始文件核验。',approved_reference:'这是历史已审核资料，须核对适用的设备型号和运行工况；不是当前卫星遥测。',graph_association:'这是已审核图谱中的知识关联，不是本次任务的直接观测，也不能单独证明因果关系。',confirmed_case:'这是历史案例的核验记录，须核对设备型号与运行工况，不能直接当作当前任务结论。',ontology_candidate:'这是待审核知识候选，尚未进入已审图谱。'};
  $('.evidence-source-boundary').textContent=boundaries[e.role]||'这里只显示报告保留的原文片段；请以原始文件和适用设备资料核验。';
+ const add=$('#source-to-chat');
+ const report=S.report;
+ add.hidden=typeof e.excerpt!=='string'||!e.excerpt.trim()||!!S.snapshot||!/^[a-zA-Z0-9_-]{1,80}$/.test(e.evidence_id||'')||
+   findings().filter(row=>row.evidence_id===e.evidence_id).length!==1;
+ add.onclick=add.hidden?null:()=>{
+   if(S.report!==report||chatSession?.busy())return toast('请先完成当前问答');
+   $('#evidence-detail').close();
+   queuedSource=e.evidence_id;
+   useView('assistant');
+ };
  const dialog=$('#evidence-detail');if(!dialog.open)dialog.showModal();
 }
 const candidates=()=>S.report?.analysis?.result_log_review?.candidates||[];
@@ -867,8 +882,63 @@ async function exportReport(format){
     setTimeout(()=>URL.revokeObjectURL(url),1500);
   }catch(error){toast('导出失败：'+error.message)}
 }
-// Each answer is derived from the open report. No chat prompts or excerpts are persisted.
+// Keep optional model access isolated from the always-available local report lookup.
+let chatSession, queuedSource, chatVersion=0;
+function chatVisible(){return $('#screen-assistant').classList.contains('active')}
+async function startReportChat(){
+  if(!chatVisible()||!S.report||S.snapshot||!findings().length)return;
+  const version=++chatVersion,job=S.jobId,identity=S.identity;
+  const current=()=>chatVisible()&&identity===S.identity&&S.jobId===job&&!S.snapshot;
+  try{
+    if(!chatSession){
+      const {mountReportChat}=await import('./mission_chat.js');
+      if(!current()||version!==chatVersion)return;
+      chatSession=mountReportChat({
+        job,items:findings(),api,current,sync:syncComposer,answer:showAnswer,toast,
+        operator:can('operator')&&S.report.artifact_kind==='RESULT_LOG_REVIEW'&&!document.body.dataset.static
+      });
+    }else chatSession.resume();
+    if(queuedSource){
+      const id=queuedSource;queuedSource=null;
+      if(chatSession.available.has(id)){
+        chatSession.choose([id]);$('#chat-text').focus();
+      }else toast('这条证据无法唯一定位，请在报告中核对。');
+    }
+  }catch{
+    if(current()&&version===chatVersion)toast('证据栏暂不可用，仍可本地检索报告。');
+  }
+}
+async function recentReports(){
+  const version=++chatVersion,host=$('#chat-recent');
+  if(!can('viewer'))return;
+  try{
+    const data=await api('/v1/platform/overview?limit=100');
+    if(version!==chatVersion||S.report||!chatVisible())return;
+    const rows=(data.recent_jobs||[]).filter(row=>row.status==='SUCCEEDED').slice(0,3);
+    if(!rows.length)return;
+    host.innerHTML='<h2>最近的报告</h2>';
+    for(const row of rows){
+      const button=messageButton('',async()=>{
+        button.disabled=true;
+        try{await openJob(row.job_id,'assistant')}
+        catch{if(version===chatVersion)toast('报告暂时无法读取，请稍后再试。')}
+        finally{button.disabled=false}
+      });
+      button.innerHTML='<strong></strong><small></small>';
+      button.firstChild.textContent=row.fault_name||row.task||'未命名任务';
+      button.lastChild.textContent=row.job_id;
+      host.append(button);
+    }
+    host.hidden=false;
+  }catch{ /* The report picker provides a manual retry. */ }
+}
 function resetConversation(){
+  ++chatVersion;
+  chatSession?.destroy();
+  chatSession=queuedSource=null;
+  $('#source-to-chat').onclick=null;
+  $('#chat-recent').replaceChildren();
+  $('#chat-recent').hidden=true;
   $('#conversation').replaceChildren();
   $('#chat-text').value='';
   $('#chat-target').textContent='';
@@ -879,7 +949,7 @@ function resetConversation(){
 }
 
 function syncComposer(){
-  $('#chat-form .send-btn').disabled=!$('#chat-text').value.trim()||!S.report;
+  $('#chat-form .send-btn').disabled=!$('#chat-text').value.trim()||!S.report||!!chatSession?.busy();
   $('#chat-clear').hidden=!$('#conversation .message');
 }
 
@@ -889,7 +959,7 @@ function checkedModel(report){
 }
 
 function renderChat(){
-  if(!S.report||S.jobId!==S.report.job_id){resetConversation();return}
+  if(!S.report||S.jobId!==S.report.job_id){resetConversation();if(chatVisible())recentReports();return}
   $('#chat-workspace').hidden=false;
   $('#chat-empty').hidden=true;
   const engine=S.report.analysis_engine||{};
@@ -906,9 +976,10 @@ function renderChat(){
   $('#chat-text').placeholder=S.snapshot?'查询本窗检测结果、候选或定位…':'询问原因、证据缺口，或输入证据编号、关键词…';
   const host=$('#conversation');
   if(!host.childElementCount){
-    host.innerHTML='<div id="assistant-welcome"><h2>想核对报告中的哪一项？</h2><p>从下方选择问题，或输入原文关键词查找出处。回答来自这份报告，不会再次调用模型。</p></div>';
+    host.innerHTML='<div id="assistant-welcome"><h2>想核对报告中的哪一项？</h2><p>可查阅当前报告中的判断与依据。默认使用本地检索。</p></div>';
   }
   syncComposer();
+  startReportChat();
 }
 
 function materialReply(prompt){
@@ -989,15 +1060,20 @@ function showAnswer(prompt,reply){
   user.innerHTML='<div class="bubble"></div>';
   user.firstElementChild.textContent=prompt;
   user.append(messageButton('编辑问题',()=>{
+    if(chatSession?.busy())return toast('请先停止等待或等模型回复');
     if($('#chat-text').value.trim()&&!confirm('用这条问题替换输入框中的草稿？'))return;
     $('#chat-text').value=prompt;syncComposer();$('#chat-text').focus();
   }));
   const result=document.createElement('article');
   result.className='message assistant';
   result.innerHTML='<div class="who">AstroGraph · 报告检索</div><div class="bubble"><strong></strong></div><div class="message-actions"></div>';
+  if(reply.model){
+    result.querySelector('.who').textContent='AstroGraph · '+reply.model;
+    result.classList.add('model-answer');
+  }
   const bubble=result.querySelector('.bubble');
   bubble.firstElementChild.textContent=reply.title;
-  const copyLines=[job,prompt,reply.title];
+  const copyLines=[job,reply.model||'报告检索',prompt,reply.title];
   const overflow=document.createElement('details');
   if(reply.rows.length>4)overflow.innerHTML='<summary>展开其余 '+(reply.rows.length-4)+' 条</summary>';
   reply.rows.forEach(({text,ids},i)=>{
@@ -1031,13 +1107,17 @@ function showAnswer(prompt,reply){
     try{await navigator.clipboard.writeText(copyLines.join('\n'));toast('已复制回答及引用信息')}
     catch{toast('无法访问剪贴板，请选中回答后复制')}
   }));
+  const ids=[...new Set(reply.rows.flatMap(row=>row.ids||[]))].filter(id=>chatSession?.available.has(id));
+  if(ids.length&&ids.length<=6)actions.append(messageButton('选用引用',()=>chatSession?.choose(ids)));
   host.append(user,result);
-  user.scrollIntoView({block:'start'});
+  user.scrollIntoView({block:'nearest'});
+  result.scrollIntoView({block:result.offsetHeight>host.clientHeight?'start':'nearest'});
 }
 
 function sendChat(suggestion){
   const input=$('#chat-text'),q=(suggestion||input.value).trim();
   if(!q||!S.report||S.report.job_id!==S.jobId||!$('#screen-assistant').classList.contains('active'))return;
+  if(chatSession?.submit(q,suggestion))return;
   showAnswer(q,materialReply(q));
   if(!suggestion)input.value='';
   syncComposer();
@@ -1047,7 +1127,7 @@ function bindChat(){
   $('#chat-form').onsubmit=e=>{e.preventDefault();sendChat()};
   $('#chat-text').oninput=syncComposer;
   $('#chat-text').onkeydown=e=>{
-    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendChat()}
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){e.preventDefault();sendChat()}
   };
   $$('[data-chat-suggest]').forEach(button=>button.onclick=()=>sendChat(button.dataset.chatSuggest));
   $('#chat-add-material').onclick=()=>useView('upload');

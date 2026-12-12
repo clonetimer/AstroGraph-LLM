@@ -41,6 +41,7 @@ from astrograph.integrations.upload_report import (
     platform_html,
 )
 from astrograph.integrations.platform_state import PlatformStateRepository
+from astrograph.integrations.report_chat import ReportChatError, ReportChatRequest, ask_report
 from astrograph.integrations.platform_secrets import PlatformSecretStore
 from astrograph.integrations.material_engine_settings import (
     MaterialEngineRegistry, MaterialEngineSettings, EngineUpdateRequest,
@@ -638,6 +639,10 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.url.path.endswith("/report-chat"):
+            # Never echo user questions, pasted secrets or validation inputs.
+            return JSONResponse(status_code=422, content={"detail": "请检查模型、问题长度和所选证据。"},
+                                headers={"Cache-Control": "no-store"})
         return JSONResponse(
             status_code=422,
             content=error_payload(
@@ -946,6 +951,11 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
             "mission_console.css": "text/css",
             "mission_console.js": "application/javascript",
             "mission_tools.js": "application/javascript",
+            "mission_evidence.css": "text/css",
+            "mission_chat.css": "text/css",
+            "mission_tools.css": "text/css",
+            "mission_evidence.js": "application/javascript",
+            "mission_chat.js": "application/javascript",
             "mission_demo_cases.json": "application/json",
             "home.css": "text/css",
             "home.js": "application/javascript",
@@ -1960,6 +1970,21 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
             raise ResourceNotFoundError("Platform job not found.", details={"job_id": job_id}) from exc
         except ValueError as exc:
             raise StateConflictError(str(exc), details={"job_id": job_id}) from exc
+
+    @app.post("/v1/platform/jobs/{job_id}/report-chat")
+    def report_chat(job_id: str, body: ReportChatRequest, request: Request, response: Response) -> dict:
+        """Operator-only follow-up on selected excerpts. Does not change the job or report."""
+        origin = request.headers.get("origin")
+        if (origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}"
+                or request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}):
+            raise HTTPException(status_code=403, detail="仅支持同源追问。")
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="请使用 JSON 提交追问。")
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return ask_report(get_upload_report_store(), job_id, body)
+        except ReportChatError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc), headers={"Cache-Control": "no-store"}) from None
 
     @app.get("/v1/platform/jobs/{job_id}/visualization")
     def get_upload_report_visualization(job_id: str) -> dict:

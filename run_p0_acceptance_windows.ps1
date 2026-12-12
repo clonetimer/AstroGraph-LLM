@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 Write-Host 'AstroGraph P0 regression: accounts, upload, preflight, reports, events.'
 python -m pytest -q tests/test_mission_rbac_20261011.py `
+  tests/test_report_chat.py `
   tests/test_mission_console_integration.py `
   tests/test_command_center_overview_20261011.py `
   tests/test_manual_report_review_workflow.py `
@@ -15,6 +16,9 @@ if ($RealBrowserHTTP) {
   Write-Host 'Running native Windows Chromium HTTP tests.'
   python -m pytest -q tests/ui/test_mission_real_http_20261011.py `
     tests/ui/test_mission_inputs.py `
+    tests/ui/test_mission_chat.py `
+    tests/ui/test_mission_evidence.py `
+    tests/ui/test_mission_model_http.py `
     tests/ui/test_mission_modes.py `
     tests/ui/test_mission_report_navigation.py `
     tests/ui/test_mission_tools.py `

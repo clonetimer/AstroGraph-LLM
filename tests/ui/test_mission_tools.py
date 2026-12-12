@@ -20,7 +20,8 @@ def tools(server):
         page.route(server + "/test-tools", lambda route: route.fulfill(
             content_type="text/html; charset=utf-8",
             body="""<link rel="stylesheet" href="/platform/mission/assets/mission_console.css">
-            <body data-theme="light"><main></main>
+            <link rel="stylesheet" href="/platform/mission/assets/mission_tools.css">
+            <body data-theme="light"><main id="tools-host"></main>
             <script type="module">
               import {mountTools} from '/platform/mission/assets/mission_tools.js';
               window.calls = [];
@@ -138,3 +139,90 @@ def test_sanitized_results_and_stale_tool_switch(tools):
     expect(page.locator(".tools-result")).to_be_empty()
     expect(page.locator(".tools-trace")).to_be_hidden()
     expect(page.locator(".tools-output")).to_contain_text("等待调用")
+    # A late response must not be retained or replayed under the new selection.
+    expect(page.locator(".tools-history li")).to_have_count(1)
+
+
+def test_history_recalls_visible_snapshot_without_issuing_requests(tools):
+    page = tools
+    page.evaluate("""() => {
+      Object.defineProperty(navigator, "clipboard", {value:{
+        writeText:async text=>{window.copied=text}
+      }});
+    }""")
+    keyword = page.locator(".tools-search input")
+    limit = page.locator(".tools-search select")
+    submit = page.locator("form button[type=submit]")
+    history = page.locator(".tools-history")
+    keyword.fill("飞轮")
+    limit.select_option("10")
+    submit.click()
+    expect(history.locator("li")).to_have_count(1)
+    expect(history).to_contain_text("飞轮 · 最多 10 项")
+    expect(history).to_contain_text("成功")
+    expect(history).to_contain_text("ms")
+    keyword.fill("无此部件<img>")
+    limit.select_option("5")
+    submit.click()
+    expect(history.locator("li")).to_have_count(2)
+    expect(history.locator("img")).to_have_count(0)
+    expect(page.locator(".tools-result")).to_contain_text("没有匹配主题")
+    page.locator('[data-tool="review.status"]').click()
+    history.locator("li button").last.click()
+    expect(keyword).to_have_value("飞轮")
+    expect(limit).to_have_value("10")
+    expect(page.locator(".tools-output")).to_contain_text("历史记录")
+    expect(page.locator(".tools-result")).to_contain_text("反作用飞轮动量饱和")
+    page.get_by_role("button", name="复制结果").click()
+    expect(page.locator(".tools-feedback")).to_contain_text("已复制")
+    copied = page.evaluate("window.copied")
+    assert all(term in copied for term in ("graph.search", "反作用飞轮动量饱和", "尚未通过型号审核", "飞轮 · 最多 10 项"))
+    assert page.evaluate("window.calls") == [["/v1/platform/knowledge/public-seed", "GET"]] * 2
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator("[data-jump-history]").click()
+    expect(history.locator("li button").first).to_be_focused()
+    history.get_by_role("button", name="清空记录").click()
+    expect(history.locator("li")).to_have_count(0)
+    expect(page.locator(".tools-result")).to_be_empty()
+    expect(page.locator("[data-copy-result]")).to_be_hidden()
+
+
+def test_retry_and_history_are_bounded_and_task_scoped(tools):
+    page = tools
+    job = "JOB-" + "C" * 24
+    page.locator('[data-tool="job.diagnostics"]').click()
+    page.evaluate("id => start(id)", job)
+    page.route("**/diagnostics", lambda route: route.fulfill(json={
+        "schema_version":"astrograph-platform-job-diagnostics.v1", "job_id":job,
+        "status":"RUNNING", "log_tail":"private log", "stage_detail":"private path"
+    }))
+    page.route("**/diagnostics", lambda route: route.fulfill(status=403, body="private failure"), times=1)
+    submit = page.locator("form button[type=submit]")
+    records = page.locator(".tools-history li")
+    submit.click()
+    expect(submit).to_have_text("重试")
+    expect(records).to_contain_text("失败")
+    expect(records).to_contain_text(job)
+    expect(page.locator("[data-copy-result]")).to_be_hidden()
+    for index in range(8):
+        submit.click()
+        expect(submit).to_have_text("再次调用")
+        expect(records).to_have_count(min(8, index + 2))
+    assert "失败" not in page.locator(".tools-history").inner_text()
+    assert page.evaluate("window.calls") == [[f"/v1/platform/jobs/{job}/diagnostics", "GET"]] * 9
+    page.evaluate("""() => {
+      document.body.dataset.theme='dark';
+      document.body.dataset.size='large';
+      Object.defineProperty(navigator,'clipboard',{value:undefined});
+    }""")
+    page.get_by_role("button", name="复制结果").click()
+    expect(page.locator(".tools-feedback")).to_contain_text("手动")
+    assert "private" not in page.locator("main").inner_html()
+    for width in (900, 390, 320):
+        page.set_viewport_size({"width": width,"height": 780})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.evaluate("id => start(id)", "JOB-" + "D" * 24)
+    expect(records).to_have_count(0)
+    expect(page.locator(".tools-result")).to_be_empty()
+    assert job not in page.locator("main").inner_text()
+    assert page.evaluate("!localStorage.length && !sessionStorage.length")
