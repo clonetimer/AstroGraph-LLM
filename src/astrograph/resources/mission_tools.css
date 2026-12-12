@@ -72,3 +72,20 @@
   #tools-host .tools-search label{min-width:0}
   #tools-host .tools-search input{padding-inline:8px}
 }
+
+/* Read-only live windows. Keep the report and its follow-up action together. */
+.ml-window-list { max-height:280px; overflow:auto; scrollbar-width:thin }
+.ml-window-row { display:flex; gap:6px; align-items:center; border-top:1px solid var(--stroke); padding:4px 0 }
+.ml-window-row .ml-windows { min-width:0; flex:1 }
+.ml-window-row .ml-windows button { border-top:0; padding:9px 3px }
+.ml-window-row .ml-ask { flex:none; font-size:.8em; padding:6px 9px }
+.ml-choices { display:grid; gap:10px; margin-top:14px; padding-top:14px; border-top:1px solid var(--stroke) }
+.ml-choices label { display:grid; align-items:center; gap:10px; grid-template-columns:3.2em minmax(0,1fr); color:var(--muted); font-size:.9em }
+.ml-diagnosis [role=alert]:not(:empty) { margin-top:12px; color:var(--attention); font-size:.88em }
+.ml-comparison { grid-column:1/-1; scroll-margin-top:100px }
+.ml-results { display:grid; gap:4px; margin-top:12px; font-size:.91em; font-variant-numeric:tabular-nums }
+.ml-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); gap:12px; margin:9px 0 }
+.ml-pair article { padding:14px; border-radius:12px; background:var(--panel-2) }
+.ml-pair h3 { font-size:1em; margin:0 0 6px }
+.ml-pair span { display:block; margin-bottom:8px; color:var(--accent) }
+.ml-results small { display:block; color:var(--muted); overflow-wrap:anywhere }

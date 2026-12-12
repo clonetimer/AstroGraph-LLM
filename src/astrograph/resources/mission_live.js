@@ -44,7 +44,178 @@ function plot(container, rows, interval, unit) {
   container.append(svg, times);
 }
 
-export function mountLive({host, api, current, openJob}) {
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// Each completed live window owns its own task. Carry the full address through every action.
+function windowActions(panel,{api,active,openJob,askWindow,inProject}) {
+  const find = selector => panel.querySelector(selector);
+  const list=find('.ml-window-list'), choices=find('.ml-choices'), message=find('[role=alert]');
+  const primary=find('[data-primary]'), reference=find('[data-reference]');
+  const compare=find('[data-compare]'), output=find('.ml-comparison'), follow=find('[data-follow]');
+  const results=output.querySelector('.ml-results');
+  let sessionKey, signature, operation, entries=new Map();
+
+  function renderComparison({outcome,differences,facts,episode,limit}){
+    const cards=document.createElement('div');
+    cards.className='ml-pair';
+    for(const fact of facts){
+      const card=document.createElement('article');
+      card.innerHTML='<h3></h3><span></span><small></small><small></small>';
+      card.querySelector('h3').textContent=fact.title;
+      card.querySelector('span').textContent=fact.status+' · '+fact.candidates;
+      const [job,sha]=card.querySelectorAll('small');
+      job.textContent=fact.task;
+      sha.textContent=fact.digest;
+      cards.append(card);
+    }
+    const conclusion=document.createElement('strong'), delta=document.createElement('span');
+    const provenance=document.createElement('small'), note=document.createElement('small');
+    conclusion.textContent=outcome;
+    delta.textContent=differences;
+    provenance.textContent=episode;
+    note.textContent=limit;
+    results.replaceChildren(conclusion,delta,cards,provenance,note);
+    follow.hidden=typeof askWindow!=='function';
+    output.hidden=false;
+    if(output.getBoundingClientRect().top>innerHeight-140)output.scrollIntoView({block:'nearest'});
+  }
+
+  function clear() {
+    operation?.abort();
+    operation=null;
+    message.textContent='';
+    output.hidden=true;
+    results.replaceChildren();
+    follow.hidden=true;
+  }
+  function reset() {
+    clear();
+    sessionKey=signature=null;
+    entries.clear();
+    list.replaceChildren();
+    primary.replaceChildren();
+    reference.replaceChildren();
+    choices.hidden=true;
+  }
+  function updateChoices() {
+    clear();
+    compare.disabled=!primary.value || !reference.value || primary.value===reference.value;
+    if(compare.disabled && !choices.hidden) message.textContent='请选择两个不同的窗口。';
+  }
+
+  async function run(button,first,second,mode) {
+    if(!active() || !panel.contains(button) || !first || button.disabled)return;
+    const rows=second?[first,second]:[first];
+    operation?.abort();
+    if(mode==='compare'||mode==='ask')clear();
+    if(rows.some(row=>!inProject(row.jobId))){
+      message.textContent='所选窗口不在当前项目中。请切换到“全部任务”后再查看。';
+      return;
+    }
+    const ticket=operation=new AbortController();
+    const origin=sessionKey;
+    const valid=()=>active() && !ticket.signal.aborted && origin===sessionKey &&
+      rows.every(row=>entries.get(row.requested.sha)?.key===row.key && inProject(row.jobId));
+    if(!valid())return;
+    button.disabled=true;
+    message.textContent='';
+    try {
+      if(mode==='report') {
+        await openJob(first.jobId,first.requested,valid);
+        return;
+      }
+      const {loadWindow,windowComparison}=await import('./mission_windows.js');
+      if(!valid())return;
+      const checked=await Promise.all(rows.map(row=>loadWindow({
+        jobId:row.jobId,requested:row.requested,current:valid,
+        api:(path,options)=>api(path,{...options,signal:ticket.signal})
+      })));
+      if(!valid())return;
+      if(mode==='compare')renderComparison(windowComparison(...checked));
+      else await askWindow(checked,valid);
+    }catch(error){
+      if(valid()){
+        clear();
+        message.textContent=[401,403].includes(error?.status)?'请重新登录或核对窗口访问权限。':
+          '窗口报告读取或绑定校验失败。请刷新会话后重试。';
+      }
+    }finally{
+      if(panel.contains(button))button.disabled=button===compare && primary.value===reference.value;
+    }
+  }
+  primary.onchange=reference.onchange=updateChoices;
+  compare.onclick=()=>run(compare,entries.get(primary.value),entries.get(reference.value),'compare');
+  follow.onclick=()=>run(follow,entries.get(primary.value),entries.get(reference.value),'follow');
+
+  function update(data) {
+    const next=data.live_session_id+'/'+data.telemetry_session_id;
+    if(next!==sessionKey)reset();
+    sessionKey=next;
+    const rows=data.windows.map(item=>{
+      const index=item?.window_index, sha=item?.snapshot_sha256;
+      const start=index*stride*secondsPerSample, stop=firstWindow+index*stride;
+      const live={start,end:item?.end_s,telemetry:data.telemetry_session_id,formal:item?.formal_decision};
+      const row={jobId:item?.job_id,requested:{index,sha,live},end:live.end,calls:item?.actual_model_calls};
+      row.key=JSON.stringify(row);
+      row.valid=Number.isSafeInteger(index) && index>=0 && index<data.completed_windows &&
+        typeof sha==='string' && /^[0-9a-f]{64}$/i.test(sha) &&
+        typeof row.jobId==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(row.jobId) &&
+        stop<=data.accepted_samples && (item.prefix_samples===undefined||item.prefix_samples===stop) &&
+        row.end===(stop-1)*secondsPerSample && (item.start_s===undefined||item.start_s===start);
+      return row;
+    }).reverse();
+    const fingerprint=JSON.stringify(rows.map(row=>[row.key,row.valid]));
+    if(fingerprint===signature)return;
+    signature=fingerprint;
+    const selected=primary.value, compared=reference.value;
+    const nextEntries=new Map();
+    const indices=new Set(), hashes=new Set();
+    const ambiguous=new Set();
+    for(const row of rows){
+      const {index,sha}=row.requested;
+      if(indices.has(index))ambiguous.add(index);
+      if(hashes.has(sha))ambiguous.add(sha);
+      indices.add(index);hashes.add(sha);
+    }
+    list.replaceChildren(...rows.map(row=>{
+      const {index,sha}=row.requested;
+      const item=document.createElement('div');
+      item.className='ml-window-row';
+      item.innerHTML='<div class="ml-windows"><button type="button"></button></div>';
+      const button=item.querySelector('button');
+      if(!row.valid || ambiguous.has(index) || ambiguous.has(sha)){
+        button.disabled=true;
+        button.textContent='窗口信息不完整，无法核对报告';
+        return item;
+      }
+      nextEntries.set(sha,row);
+      button.textContent='窗口 '+index+' · '+format(row.end)+' s · '+(row.calls===0?'程序诊断':'诊断')+'报告 →';
+      button.onclick=()=>run(button,row,null,'report');
+      if(typeof askWindow==='function'){
+        const ask=document.createElement('button');
+        ask.type='button';ask.className='btn ml-ask';ask.textContent='追问本窗';
+        ask.title='在聊天中查看窗口 '+index+' 的程序判决';
+        ask.onclick=()=>run(ask,row,null,'ask');
+        item.append(ask);
+      }
+      return item;
+    }));
+    // A newly completed window must not silently change a pair already being reviewed.
+    const unchanged=sha=>nextEntries.has(sha) && nextEntries.get(sha).key===entries.get(sha)?.key;
+    const retained=!choices.hidden && [selected,compared].every(unchanged);
+    if(!retained && !Array.from(entries.keys()).every(unchanged))clear();
+    entries=nextEntries;
+    choices.hidden=entries.size<2;
+    for(const input of [primary,reference]){
+      input.replaceChildren(...Array.from(entries,([sha,row])=>new Option('窗口 '+row.requested.index+' · '+format(row.end)+' s',sha)));
+    }
+    if(retained){primary.value=selected;reference.value=compared;}
+    else if(!choices.hidden){reference.selectedIndex=1;compare.disabled=false;}
+  }
+  return {reset,update};
+}
+
+export function mountLive({host,api,current,openJob,askWindow,inProject=()=>true}) {
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', '实时仿真诊断');
   panel.innerHTML = `
@@ -61,17 +232,28 @@ export function mountLive({host, api, current, openJob}) {
       </section>
       <section class="panel ml-diagnosis"><h2>逐窗诊断</h2><p class="ml-progress"></p>
         <progress aria-label="下一诊断窗采样进度"></progress>
-        <p class="ml-note"></p><div class="ml-windows"></div><div role="alert"></div>
+        <p class="ml-note"></p><div class="ml-window-list"></div>
+        <div class="ml-choices" hidden>
+          <label>本窗<select data-primary></select></label>
+          <label>参考窗<select data-reference></select></label>
+          <button type="button" class="btn" data-compare>核对两窗</button>
+        </div>
+        <div role="alert"></div>
+      </section>
+      <section class="panel ml-comparison" hidden>
+        <div class="ml-top"><h2>窗口对比 · 程序判决（B0）</h2><button type="button" class="btn primary" data-follow hidden>带对比追问</button></div>
+        <div class="ml-results" aria-live="polite"></div>
       </section>
     </div>`;
   host.replaceChildren(panel);
   const find = selector => panel.querySelector(selector);
   const status = find('[role=status]'), refresh = find('[data-refresh]'), body = find('.ml-body');
-  const select = find('select'), list = find('.ml-windows');
+  const select = find('.ml-trend select');
   const controller = new AbortController();
   const active = () => !controller.signal.aborted && panel.parentNode === host && current();
   const read = suffix => api(sessions + '/' + suffix, {signal: controller.signal, cache:'no-store'});
-  let timer, session, feed;
+  const windows=windowActions(panel,{api,active,openJob,askWindow,inProject});
+  let timer, session, telemetry, feed;
 
   function showChannel() {
     const channel = feed?.channels.find(c => c.key === select.value);
@@ -99,7 +281,8 @@ export function mountLive({host, api, current, openJob}) {
   }
 
   function showSession(data, observations) {
-    const changed = data.live_session_id !== session;
+    const changed = data.live_session_id !== session || data.telemetry_session_id !== telemetry;
+    telemetry = data.telemetry_session_id;
     session = data.live_session_id;
     body.hidden = false;
     const count = data.completed_windows, n = data.accepted_samples;
@@ -113,30 +296,6 @@ export function mountLive({host, api, current, openJob}) {
     find('.ml-progress').textContent = `已接收 ${format(n)} 点 · 已完成 ${count} 窗`;
     find('.ml-note').textContent = progress.hidden ? (data.error || '会话已结束，已生成的报告可继续查看。') :
       n >= target ? '当前窗口已采满，等待诊断结果。' : `距离下一窗还需 ${target-n} 点，采样间隔 ${secondsPerSample} 秒。`;
-    if (changed) { list.replaceChildren(); find('[role=alert]').textContent = ''; }
-    const signature=JSON.stringify(data.windows.map(w=>[w.window_index,w.end_s,w.job_id,w.snapshot_sha256,w.actual_model_calls]));
-    if (changed || list.dataset.signature!==signature) {
-      list.dataset.signature=signature;
-      list.replaceChildren(...data.windows.slice().reverse().map(item => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = `窗口 ${item.window_index} · ${format(item.end_s)} s · ${item.actual_model_calls===0?'程序诊断':'诊断'}报告 →`;
-        if (!Number.isSafeInteger(item.window_index) || item.window_index < 0 ||
-            !/^[a-zA-Z0-9_-]{1,128}$/.test(item.job_id || '') || !/^[0-9a-f]{64}$/i.test(item.snapshot_sha256 || '')) {
-          button.disabled = true;
-          button.textContent = '窗口信息不完整，无法核对报告';
-          return button;
-        }
-        button.onclick = async () => {
-          if (!active() || session !== data.live_session_id) return;
-          button.disabled = true;
-          try { await openJob(item.job_id,{index:item.window_index,sha:item.snapshot_sha256}); }
-          catch { if (active()) find('[role=alert]').textContent = '报告读取失败，请重试。'; }
-          finally { button.disabled = false; }
-        };
-        return button;
-      }));
-    }
     feed = observations;
     select.hidden = !feed?.channels.length;
     if (changed || !feed || select.length !== feed.channels.length || feed.channels.some((c,i) => c.key !== select.options[i].value)) {
@@ -155,6 +314,7 @@ export function mountLive({host, api, current, openJob}) {
       const data = await read(discover || !session ? 'current' : session);
       if (!active()) return;
       if (data == null || data === '') {
+        windows.reset();
         session = null;
         body.hidden = true;
         status.textContent = '当前没有运行中的会话。启动实时仿真后，这里会自动显示遥测与诊断报告。';
@@ -162,11 +322,16 @@ export function mountLive({host, api, current, openJob}) {
         return;
       }
       const id = data.live_session_id;
-      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
-          (!discover && session && session !== id) || !data.telemetry_session_id || !Array.isArray(data.windows) ||
+      if (!uuid.test(id) ||
+          (!discover && session && session !== id) || typeof data.telemetry_session_id!=='string' || !data.telemetry_session_id.trim() || !Array.isArray(data.windows) ||
           !Number.isSafeInteger(data.accepted_samples) || data.accepted_samples < 0 ||
           data.completed_windows !== data.windows.length || !Number.isFinite(data.rate) ||
           !Object.hasOwn(labels, data.status)) throw new Error('invalid session');
+      if (session !== id || telemetry !== data.telemetry_session_id) {
+        windows.reset();
+        body.hidden = true;
+        status.textContent = '正在同步会话与遥测…';
+      }
       let observations;
       try {
         const obs = await read(id + '/observations?limit=60');
@@ -177,11 +342,14 @@ export function mountLive({host, api, current, openJob}) {
         if ([401,403].includes(error.status)) throw error;
       }
       if (!active()) return;
+      // Swap telemetry and its associated diagnosis windows in one render.
+      windows.update(data);
       showSession(data, observations);
       if (terminal.has(data.status)) delay = 0;
     } catch (error) {
       if (!active()) return;
       body.hidden = true;
+      windows.reset();
       session = null;
       delay = 0;
       status.textContent = [401,403].includes(error.status) ? '请使用有操作权限的账号登录。' :
@@ -194,10 +362,11 @@ export function mountLive({host, api, current, openJob}) {
     }
   }
   select.onchange = showChannel;
-  refresh.onclick = () => poll(true);
+  refresh.onclick = () => {windows.reset();poll(true);};
   poll();
   return () => {
     clearTimeout(timer);
+    windows.reset();
     controller.abort();
     panel.remove();
   };

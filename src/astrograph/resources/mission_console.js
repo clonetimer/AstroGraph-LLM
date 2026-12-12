@@ -34,7 +34,8 @@ function rememberView(view=location.hash.slice(1)||'command'){
   const url=new URL(location.href);
   url.searchParams.delete('job');
   url.hash=view;
-  history.replaceState({spaceId:project()?.id||'',jobId:S.jobId},'',url);
+  const snapshot=S.snapshot?{index:S.snapshot.index,sha:S.snapshot.sha}:null;
+  history.replaceState({spaceId:project()?.id||'',jobId:S.jobId,snapshot},'',url);
 }
 function scopeApi(path,init){
   if(project()&&path.startsWith('/v1/platform/overview?')){
@@ -50,7 +51,7 @@ function canChangeProject(){
   return !changes||confirm('离开后会清空当前问题、已选材料和问答草稿。继续？');
 }
 async function initSpaces(identity){
-  if(document.body.dataset.static||!can('viewer')||!location.protocol.startsWith('http'))return;
+  if((document.body.dataset.static&&document.body.dataset.projects!=='enabled')||!can('viewer')||!location.protocol.startsWith('http'))return;
   const current=()=>S.identity===identity;
   try{
     const {connectSpaces}=await import('./mission_spaces.js');
@@ -59,7 +60,7 @@ async function initSpaces(identity){
       api,current,canEdit:can('operator'),canLeave:canChangeProject,toast,
       shared:['local','disabled'].includes(identity.mode),
       selected:new URLSearchParams(location.search).has('job')?'':history.state?.spaceId,
-      change(){clearPrivateWorkspace(true);useView('command')}
+      change(view,seed){clearPrivateWorkspace(true);useView(view||'command',seed)}
     });
     if(current())spaces=manager;
   }catch{
@@ -71,8 +72,7 @@ async function openSpaceJob(id,destination,clip){
   const item=S.overview?.recent_jobs?.find(x=>x.job_id===id);
   if(destination==='workbench')return enterEvent(item);
   if(destination==='tools'){
-    focusTask(id);
-    useView('tools');
+    if(!useView('tools',null,id))return;
     if(item?.status==='SUCCEEDED')await openJob(id,'restore');
     return;
   }
@@ -83,43 +83,94 @@ async function openSpaceJob(id,destination,clip){
   syncComposer();
   $('#chat-text').focus();
 }
-async function openSpacePanel(view,initialReport){
-  const version=panelVersion,host=$('#'+view+'-host'),identity=S.identity;
-  const current=()=>version===panelVersion&&identity===S.identity&&can('viewer');
+const spacePanels={
+  workflow:()=>import('./mission_workflow.js').then(m=>m.mountWorkflow),
+  board:()=>import('./mission_board.js').then(m=>m.mountBoard),
+  canvas:()=>import('./mission_canvas.js').then(m=>m.mountCanvas),
+  plan:()=>import('./mission_plan.js').then(m=>m.mountPlan)
+};
+function prepareAnalysis(question){
+  if(S.busy)return toast('当前有分析进行中，请稍后再准备材料');
+  const task=$('#mission-task');
+  if((fileList().length||$('#mission-scope').value||task.value!==task.defaultValue)&&
+    !confirm('用研判目标替换分析问题并保留已选材料？材料齐全时会重新预检。'))return;
+  useView('upload');
+  if(!$('#screen-upload').classList.contains('active'))return;
+  task.value=question;
+  task.dispatchEvent(new Event('input'));
+  task.focus();
+}
+function workflowShortcut(view){
+  const shortcut=$('#workflow-return'),wf=project()?.workflow;
+  shortcut.hidden=!wf||!['assistant','workbench','report','plan','tools','upload','canvas','board'].includes(view);
+  if(shortcut.hidden){
+    shortcut.replaceChildren();
+    return;
+  }
+  const done=wf.steps.filter(s=>s.done).length;
+  const next=wf.steps.find(s=>!s.done);
+  shortcut.innerHTML='<b></b><span></span><strong>返回编排 →</strong>';
+  shortcut.querySelector('b').textContent='研判计划  '+done+' / '+wf.steps.length;
+  shortcut.querySelector('span').textContent=next?'下一步 · '+next.title:'全部步骤已完成';
+}
+async function openSpacePanel(view,context){
+  const version=panelVersion,host=$('#'+view+'-host'),identity=S.identity,manager=spaces;
+  const spaceId=project()?.id;
+  const current=()=>version===panelVersion&&identity===S.identity&&can('viewer')&&
+    manager===spaces&&spaceId===project()?.id;
   if(!current())return;
   host.textContent='正在读取任务…';
+  const editable=!!manager&&can('operator');
+  const canUpdate=()=>current()&&spaceId&&editable;
+  const checkEdit=()=>{
+    if(!canUpdate())throw Error('当前项目已切换或不可编辑');
+  };
   try{
-    const [module,overview]=await Promise.all([
-      view==='canvas'?import('./mission_canvas.js'):import('./mission_plan.js'),
+    const [mount,overview]=await Promise.all([
+      spacePanels[view](),
       scopeApi('/v1/platform/overview?limit=200')
     ]);
     if(!current())return;
     S.overview=overview;
-    const mount=view==='canvas'?module.mountCanvas:module.mountPlan;
-    disposePanel=mount({host,items:overview.recent_jobs||[],space:project(),jobId:runningId||S.jobId,initialReport,
+    const members=new Set(project()?.job_ids);
+    disposePanel=mount({
+      host,items:overview.recent_jobs||[],space:project(),jobId:runningId||S.jobId,
+      initialReport:view==='canvas'?context:undefined,seed:context,
       api:async(path,init)=>{
+        if(!current())throw Error('任务已切换');
         const data=await scopeApi(path,init);
         if(current()&&path.startsWith('/v1/platform/overview?'))S.overview=data;
         return data;
       },
-      current,can,canEdit:can('operator'),toast,openJob:openSpaceJob,
-      navigate(target,id){
+      current,can,canEdit:editable,toast,
+      openJob:(...args)=>current()&&openSpaceJob(...args),
+      navigate(target,id,goal){
         if(!current()||id&&!inProject(id))return;
-        if(id&&target==='review')focusTask(id);
-        useView(target,id);
+        if(target==='upload'&&goal)return prepareAnalysis(goal);
+        useView(target,id,target==='review'?id:null);
       },
-      update:patch=>spaces.update(patch)
+      createProject(){if(current()&&editable)manager.createProject(view,context)},
+      async update(patch){checkEdit();return manager.update(patch)},
+      async saveCard(card){checkEdit();return manager.saveCard(card)},
+      async executeTool(step,signal){
+        checkEdit();
+        const {executeToolStep}=await import('./mission_tools.js');
+        checkEdit();
+        return executeToolStep({api,step,signal,current:canUpdate,members});
+      }
     });
   }catch{
     if(!current())return;
     host.textContent='读取失败，请检查项目或服务状态。';
-    host.append(messageButton('重试',()=>useView(view)));
+    host.append(messageButton('重试',()=>useView(view,context)));
   }
 }
 function closeGuide(){
   disposeGuide?.();
   disposeGuide=null;
   $('#guide-host').replaceChildren();
+  $('#guide-workflow').hidden=true;
+  $('#guide-workflow').onclick=null;
   $('#guide-modal').close();
 }
 async function makeGuide(event){
@@ -131,6 +182,15 @@ async function makeGuide(event){
   modal.showModal();
   host.textContent='正在核对可用任务…';
   const current=()=>version===panelVersion&&modal.open&&can('viewer');
+  const edit=$('#guide-workflow');
+  edit.hidden=!spaces||!can('operator');
+  edit.textContent=project()?'编辑研判计划 →':'新建项目并编排 →';
+  edit.onclick=()=>{
+    if(!current()||!spaces)return;
+    closeGuide();
+    if(project())useView('workflow',goal);
+    else spaces.createProject('workflow',goal);
+  };
   try{
     const [{mountGuide},data]=await Promise.all([import('./mission_guide.js'),scopeApi('/v1/platform/overview?limit=200')]);
     if(!current())return;
@@ -141,24 +201,17 @@ async function makeGuide(event){
         closeGuide();
         try{await openSpaceJob(id,view)}catch{toast('无法打开该任务，请刷新后重试。')}
       },
-      prepareAnalysis(question){
-        if(S.busy){closeGuide();toast('当前有分析进行中，请稍后再准备材料');return}
-        const task=$('#mission-task');
-        if((fileList().length||$('#mission-scope').value||task.value!==task.defaultValue)&&
-          !confirm('用研判目标替换分析问题并保留已选材料？材料齐全时会重新预检。'))return;
-        closeGuide();
-        useView('upload');
-        task.value=question;
-        task.dispatchEvent(new Event('input'));
-        task.focus();
-      }
+      prepareAnalysis(question){closeGuide();prepareAnalysis(question)}
     });
   }catch{if(current())host.textContent='未能读取任务，请关闭后重试。'}
 }
 
-function useView(view,initialReport){
+function useView(view,initialReport,taskId){
   const target=document.getElementById('screen-'+view);
   if(!target?.classList.contains('screen'))return;
+  if(['workflow','board'].includes(view)&&(!spaces||!project()&&!can('operator'))){
+    useView('command');return;
+  }
   if(Object.hasOwn(workPanels,view)&&!workEnabled(view)){useView('command');return}
   const min=workEnabled(view)?'operator':{'review':'reviewer','graph-build':'reviewer','knowledge-review':'reviewer','settings':'admin','users':'admin'}[view];
   if(min&&!can(min)){toast('当前身份无权访问该页面');return}
@@ -171,6 +224,8 @@ function useView(view,initialReport){
     rememberView($('.screen.active').id.slice(7));
     return;
   }
+  // Resolve pending edits before changing the active job or clearing a chat draft.
+  if(taskId)focusTask(taskId);
   if(view!=='upload'&&!S.busy){
     ++engineRequest;
     if(preflightController||S.autoTimer){
@@ -187,16 +242,18 @@ function useView(view,initialReport){
   syncMode(view);
   $$('.screen').forEach(el=>el.classList.toggle('active',el.id==='screen-'+view));
   $$('.nav-link').forEach(el=>el.classList.toggle('active',el.dataset.route===view));
-  const labels={tools:'工具调用',plugins:'插件算法',live:'实时仿真诊断',command:'项目概览',plan:'任务进程',canvas:'成果工作区',workbench:'事件研判',assistant:'证据问答',upload:'新建分析',report:'决策报告',history:'任务档案',graph:'知识图谱',review:'待复核事项','graph-build':'文献建图','knowledge-review':'知识审核',settings:'模型与引擎',users:'人员与访问'};
+  const labels={workflow:'研判编排',board:'研判画布',tools:'工具调用',plugins:'插件算法',live:'实时仿真诊断',command:'项目概览',plan:'任务进程',canvas:'成果工作区',workbench:'事件研判',assistant:'证据问答',upload:'新建分析',report:'决策报告',history:'任务档案',graph:'知识图谱',review:'待复核事项','graph-build':'文献建图','knowledge-review':'知识审核',settings:'模型与引擎',users:'人员与访问'};
   $('#page-label').textContent=labels[view]||'智能工作台';
   rememberView(view);
-  if(view==='plan'||view==='canvas')openSpacePanel(view,initialReport);
+  workflowShortcut(view);
+  if(Object.hasOwn(spacePanels,view))openSpacePanel(view,initialReport);
   setMobileNavigation(false);
   window.scrollTo(0,0);
   if(view==='assistant')renderChat();
   if(view==='command')loadCommand();if(view==='workbench')renderWorkbench();if(view==='upload'){loadDemoCards();loadAnalysisEngines()}if(view==='history')loadHistory();if(view==='graph')loadGraph();if(view==='report')renderReport();
   if(view==='review')loadExpert();if(view==='knowledge-review')loadKnowledgeReview();if(view==='settings')loadSettings();if(view==='users')loadUsers();
   document.title=`${labels[view]} · AstroGraph`;
+  return true;
 }
 function applyTheme(value){
   const preference=['dark','light','system'].includes(value)?value:'dark';
@@ -213,13 +270,16 @@ function renderIdentity(){
   $('#token-login-area').hidden=!!yes||S.authMode==='accounts';$('#identity-logout').hidden=!S.token;
   $$('[data-min-role]').forEach(el=>el.hidden=!can(el.dataset.minRole)||(el.dataset.accountOnly==='true'&&S.authMode!=='accounts'));
   $('#task-search').disabled=!can('viewer');
-  const allowed=['command','canvas','plan','workbench','assistant','report','history','graph',...(can('operator')?['upload','tools','plugins','live']:[]),...(can('reviewer')?['review','graph-build','knowledge-review']:[]),...(can('admin')?['settings',...(S.authMode==='accounts'?['users']:[])]:[])];
+  const allowed=['command','canvas','plan','workflow','board','workbench','assistant','report','history','graph',...(can('operator')?['upload','tools','plugins','live']:[]),...(can('reviewer')?['review','graph-build','knowledge-review']:[]),...(can('admin')?['settings',...(S.authMode==='accounts'?['users']:[])]:[])];
   const active=$$('.screen').find(x=>x.classList.contains('active'))?.id?.replace('screen-','');
   if(active&&!allowed.includes(active))useView('command');
   if(!yes&&S.token)toast('访问令牌无效或权限不足');
 }
 function clearPrivateWorkspace(keepSpaces=false){
   closeGuide();
+  $('#memory-dialog').close();
+  $('#workflow-return').hidden=true;
+  $('#workflow-return').replaceChildren();
   $('#space-goal').value='';
   if(!keepSpaces){
     spaces?.dispose();
@@ -713,7 +773,7 @@ async function startJob(){
     }
   }
 }
-async function openJob(id,destination='report',current=()=>true,requested=null){
+async function openJob(id,destination='report',current=()=>true,requested=null,checkedWindows=null){
   if(!inProject(id))throw new Error('请先在项目中关联该任务');
   const request=++S.openRequest,originView=panelVersion;
   const currentView=()=>current()&&(!['assistant','report'].includes(destination)||panelVersion===originView);
@@ -725,15 +785,27 @@ async function openJob(id,destination='report',current=()=>true,requested=null){
   let snapshot=null;
   if(report.artifact_kind==='R21_NATIVE_SNAPSHOT'){
     if(!workEnabled('plugins'))throw new Error('请在已接入诊断服务的工作台中打开该窗口');
-    const {loadWindow}=await import('./mission_windows.js');
+    const {loadWindow,compareWindows}=await import('./mission_windows.js');
     if(!valid())return null;
-    snapshot=await loadWindow({api,jobId:id,current:valid,requested});
+    // Chat consumes the same validated live snapshots that the operator just selected.
+    // Only their digest and index can enter history. Refresh always fetches a fresh copy.
+    snapshot=checkedWindows?.[0]||await loadWindow({api,jobId:id,current:valid,requested});
     if(!valid())return null;
+    if(checkedWindows&&(snapshot.jobId!==id||snapshot.sha!==requested.sha||snapshot.index!==requested.index)){
+      throw Error('本窗与所选任务不一致');
+    }
+    const reference=checkedWindows?.[1];
+    if(reference){
+      if(!inProject(reference.jobId))throw Error('参考窗不在当前项目');
+      snapshot.comparison=compareWindows(snapshot,reference);
+      snapshot.reference={jobId:reference.jobId,index:reference.index,sha:reference.sha};
+    }
   }else if(requested)throw new Error('该任务没有绑定的诊断窗口');
+  if(['assistant','report'].includes(destination)&&spaces?.writing)throw Error('项目正在保存，请稍后重试');
   if(['assistant','report'].includes(destination)&&disposePanel?.canLeave?.()===false)return null;
   if(['assistant','report'].includes(destination)&&disposePanel?.canLeave)releasePanel();
   const changedEvidence=chatSession && JSON.stringify(findings())!==JSON.stringify(report.analysis?.result_log_review?.evidence||[]);
-  if(S.report?.job_id!==id||snapshot?.sha!==S.snapshot?.sha||changedEvidence)resetConversation();
+  if(S.report?.job_id!==id||snapshot?.sha!==S.snapshot?.sha||snapshot?.reference?.sha!==S.snapshot?.reference?.sha||changedEvidence)resetConversation();
   S.snapshot=snapshot;
   S.report=report;remember(id);S.selectedEvent=id;S.reportTab='conclusion';
   $$('[data-report-tab]').forEach(b=>b.classList.toggle('active',b.dataset.reportTab==='conclusion'));
@@ -750,9 +822,7 @@ function focusTask(id){
 function enterEvent(item){
   if(!item?.job_id||!inProject(item.job_id))return;
   const id=item.job_id;
-  focusTask(id);
-  // Navigation is immediate; report I/O may still be in flight.
-  useView('workbench');
+  if(!useView('workbench',null,id))return;
   if(item.status!=='SUCCEEDED')return; // Failed/queued/running jobs still have a workbench.
   $('#workbench-evidence').innerHTML='<div class="loading-event" role="status">正在读取该事件的分析报告…</div>';
   openJob(id,'workbench').catch(err=>{
@@ -831,6 +901,25 @@ function showCitationSource(e,title){
    queuedSource=e.evidence_id;
    useView('assistant');
  };
+ const board=$('#source-to-board'),status=$('#source-board-status');
+ board.hidden=add.hidden||!project()||!can('operator');
+ board.disabled=false;
+ status.textContent='';
+ const manager=spaces;
+ const valid=()=>S.report===report&&manager===spaces&&$('#evidence-detail').open&&board.onclick===save;
+ const save=async()=>{
+   if(!valid()||board.hidden)return;
+   board.disabled=true;
+   const kind=e.role==='log_reports'?'observation':'note';
+   const title=[citationRoles[e.role]||'报告摘录',e.evidence_id].filter(Boolean).join(' · ');
+   const source=[e.excerpt.trim(),e.filename,e.locator,e.sha256&&'SHA-256 '+e.sha256].filter(Boolean).join('\n');
+   try{
+     await manager.saveCard({job_id:report.job_id,kind,title:title.slice(0,100),evidence_ids:[e.evidence_id],
+       body:source.length>4000?source.slice(0,3970)+'\n…（部分摘录，请回查原文）':source});
+     if(valid())status.textContent='已加入画布的待整理栏';
+   }catch(err){if(valid()){status.textContent=err.message;board.disabled=false}}
+ };
+ board.onclick=board.hidden?null:save;
  const dialog=$('#evidence-detail');if(!dialog.open)dialog.showModal();
 }
 const candidates=()=>S.report?.analysis?.result_log_review?.candidates||[];
@@ -1098,6 +1187,8 @@ function resetConversation(){
   chatSession?.destroy();
   chatSession=queuedSource=null;
   $('#source-to-chat').onclick=null;
+  $('#source-to-board').onclick=null;
+  $('#memory-dialog').close();
   $('#chat-recent').replaceChildren();
   $('#chat-recent').hidden=true;
   $('#conversation').replaceChildren();
@@ -1134,10 +1225,15 @@ function renderChat(){
   }
   $$('.welcome-prompts button:not(#chat-model)').forEach(button=>button.hidden=!!S.snapshot);
   $('#chat-window').hidden=!S.snapshot;
+  $('#chat-comparison').hidden=!S.snapshot?.comparison;
+  $('#back-to-live').hidden=!S.snapshot||!workEnabled('live')||!can('operator');
+  $('#project-memory').hidden=!!S.snapshot||!project()?.cards?.some(c=>c.pinned);
+  if(S.snapshot?.reference)$('#chat-target').textContent+='　对照窗口 '+S.snapshot.reference.index;
   $('#chat-text').placeholder=S.snapshot?'查询本窗检测结果、候选或定位…':'询问原因、证据缺口，或输入证据编号、关键词…';
   const host=$('#conversation');
   if(!host.childElementCount){
-    host.innerHTML='<div id="assistant-welcome"><h2>想核对报告中的哪一项？</h2><p>可查阅当前报告中的判断与依据。默认使用本地检索。</p></div>';
+    if(S.snapshot)host.innerHTML='<div id="assistant-welcome"><h2>核对诊断窗口</h2><p>可查询本窗的程序判决、候选和快照编号。</p></div>';
+    else host.innerHTML='<div id="assistant-welcome"><h2>想核对报告中的哪一项？</h2><p>可查阅当前报告中的判断与依据。默认使用本地检索。</p></div>';
   }
   syncComposer();
   startReportChat();
@@ -1149,6 +1245,15 @@ function materialReply(prompt){
   const answer=(title,rows,tab='conclusion')=>({title,rows,tab});
   const line=(text,ids=[])=>({text,ids});
   if(S.snapshot){
+    if(/(差异|区别|变化|对比|对照|比较|两个窗|参考窗|两窗)/.test(prompt)){
+      if(!S.snapshot.comparison)return answer('尚未选择参考窗',[
+        line('当前只打开了窗口 '+S.snapshot.index+'。请返回仿真选择两个窗口，核对结果后点击“带对比追问”。')
+      ]);
+      const ref=S.snapshot.reference;
+      return answer('程序判决对比 · 本窗 '+S.snapshot.index+' / 参考窗 '+ref.index,[
+        line(S.snapshot.comparison)
+      ]);
+    }
     const rows=/(本窗|检测|窗口|报警|定位|候选|快照|判决)/.test(prompt)?
       S.snapshot.fields.map(([name,value])=>line(name+' · '+value)):
       [line('本窗仅提供检测、定位、正式候选及快照信息。没有可用于回答该问题的材料报告。')];
@@ -1527,7 +1632,7 @@ function renderTaskList(name){
       if(destination==='tools'||item.status!=='SUCCEEDED'){
         S.overview={...S.overview,recent_jobs:list.items};
         if(destination==='tools'){
-          focusTask(item.job_id);useView('tools');
+          if(!useView('tools',null,item.job_id))return;
           if(item.status==='SUCCEEDED')openJob(item.job_id,'restore').catch(()=>toast('该任务的报告暂时无法读取'));
         }else enterEvent(item);
         return;
@@ -1586,7 +1691,7 @@ let disposePanel, panelVersion=0;
 function releasePanel(){
   ++panelVersion;
   disposePanel?.();disposePanel=null;
-  for(const name of ['plan','canvas',...Object.keys(workPanels)])$('#'+name+'-host').replaceChildren();
+  for(const name of [...Object.keys(spacePanels),...Object.keys(workPanels)])$('#'+name+'-host').replaceChildren();
 }
 function workEnabled(view){
   return view==='upload'||view==='tools'||
@@ -1611,11 +1716,25 @@ async function syncMode(view){
     const mount=await workPanels[view]();
     if(!current())return;
     host.replaceChildren();
-    disposePanel=mount({host,api,current,jobId:S.jobId,
+    disposePanel=mount({host,api,current,jobId:S.jobId,inProject,
+      async askWindow(checked,stillLive){
+        const valid=()=>current()&&stillLive();
+        if(!valid())return;
+        const {jobId:id,index,sha}=checked[0];
+        const report=await openJob(id,'assistant',valid,{index,sha},checked);
+        if(report&&chatVisible()&&S.jobId===id&&S.snapshot?.sha===sha){
+          sendChat(checked[1]?'这两个窗口的诊断结果有哪些差异？':'本窗的检测结果和正式候选是什么？');
+        }
+      },
       chooseJob:()=>{if(current())openPicker('tools')},
-      openJob:async (id,requested)=>{
+      openJob:async (id,requested,stillLive=()=>true)=>{
         if(!current()||!id)return;
-        const report=await openJob(id,'report',current,requested);
+        if(!inProject(id)){
+          if(!confirm('该任务尚未关联当前项目。关联并打开报告？'))return;
+          await spaces.attach(id);
+          if(!current())return;
+        }
+        const report=await openJob(id,'report',()=>current()&&stillLive(),requested);
         if(!report)throw new Error('任务已切换，请重新选择报告');
       }
     });
@@ -1633,6 +1752,14 @@ function bindModes(){
 
 function bindNavigation(){
   $('#running-task').onclick=()=>useView('plan');
+  $('#workflow-resume').onclick=$('#workflow-return').onclick=()=>useView('workflow');
+  $('#board-resume').onclick=()=>useView('board');
+  $('#back-to-live').onclick=()=>useView('live');
+  $('#project-memory').onclick=()=>{
+    if(chatSession?.busy())return toast('请先等待当前回复或停止等待');
+    spaces?.chooseMemory($('#chat-text'),S.jobId,useView);
+  };
+  $('#memory-resume').onclick=()=>spaces?.chooseMemory($('#space-goal'),'',useView);
   $('#goal-form').onsubmit=makeGuide;
   $('#guide-close').onclick=closeGuide;
   $('#guide-modal').oncancel=e=>{e.preventDefault();closeGuide()};
@@ -1865,6 +1992,7 @@ async function main(){bind();
     }
   }catch{}
   const incomingJob=new URLSearchParams(location.search).get('job');
+  let restoreWindow=null;
   await refreshIdentity();
   if(S.identity&&!incomingJob){
     const saved=history.state;
@@ -1875,6 +2003,7 @@ async function main(){bind();
         else localStorage.removeItem('astrograph-mission-job-id')}catch{}
       if(saved?.jobId)S.jobId=saved.jobId;
     }
+    if(workEnabled('live')&&saved?.jobId===S.jobId&&saved?.snapshot)restoreWindow=saved.snapshot;
   }
   const route=location.hash.slice(1);if(document.getElementById('screen-'+route))useView(route);else useView('command');
   if(incomingJob&&S.identity){
@@ -1893,6 +2022,9 @@ async function main(){bind();
       enterEvent(item);
     }catch(e){if(valid())toast('事件读取失败：'+e.message)}
   }
-  if(!incomingJob&&S.identity&&S.jobId){try{await openJob(S.jobId,'restore')}catch{ /* The saved job may still be running. */ }}
+  if(!incomingJob&&S.identity&&S.jobId){
+    try{await openJob(S.jobId,'restore',()=>true,restoreWindow)}
+    catch{if(restoreWindow)toast('原诊断窗口暂不可用，请返回仿真重新选择。')}
+  }
 }
 main();

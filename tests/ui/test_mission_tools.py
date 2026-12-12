@@ -23,19 +23,22 @@ def tools(server):
             <link rel="stylesheet" href="/platform/mission/assets/mission_tools.css">
             <body data-theme="light"><main id="tools-host"></main>
             <script type="module">
-              import {mountTools} from '/platform/mission/assets/mission_tools.js';
+              import {mountTools, executeToolStep} from '/platform/mission/assets/mission_tools.js';
               window.calls = [];
+              const api=async (path, options)=>{
+                window.calls.push([path,options.method]);
+                const response=await fetch(path,options);
+                if (!response.ok) throw Error('private server detail');
+                return response.json();
+              };
+              window.runStep=(step, ids=[], overrides={})=>executeToolStep({
+                api,step,members:new Set(ids),current:()=>true,signal:new AbortController().signal,...overrides
+              });
               window.start = jobId => {
                 window.cleanup?.();
                 window.cleanup = mountTools({
                   host:document.querySelector('main'), jobId,
-                  current:()=>true, chooseJob:()=>{window.picking=true},
-                  api:async (path, options)=>{
-                    window.calls.push([path,options.method]);
-                    const response=await fetch(path,options);
-                    if (!response.ok) throw Error('private server detail');
-                    return response.json();
-                  }
+                  current:()=>true, chooseJob:()=>{window.picking=true}, api
                 });
               };
               start('');
@@ -108,6 +111,87 @@ def test_job_selection_and_real_read_only_queries(tools, server):
     assert page.evaluate("window.calls") == [
         [path + "/diagnostics", "GET"], [path + "/manual-review/status", "GET"]
     ]
+    summaries = page.evaluate("""id => Promise.all(['job.diagnostics','review.status'].map(
+      kind=>runStep({kind,job_id:id,keyword:''},[id])))""", job)
+    assert "已完成" in summaries[0] and "待复核" in summaries[1]
+    assert all(0 < len(text) <= 2000 and "/v1/" not in text for text in summaries)
+    assert page.evaluate("window.calls.slice(2)") == [
+        [path + "/diagnostics", "GET"], [path + "/manual-review/status", "GET"]
+    ]
+
+
+def test_plan_steps_are_scoped_to_current_members_and_registered_tools(tools):
+    job = "JOB-" + "B" * 24
+    errors = tools.evaluate("""async id=>{
+      const invalid=[
+        {kind:'diagnosis.fuse',endpoint:'/private'}, {kind:'constructor'},
+        {kind:'job.diagnostics',job_id:'../private'}, {kind:'review.status',job_id:'JOB-'+'A'.repeat(24)},
+        {kind:'review.status',job_id:id,keyword:'飞轮'}, {kind:'graph.search',keyword:' '},
+        {kind:'graph.search',keyword:'轮'.repeat(101)}, {kind:'graph.search',keyword:['轮']},
+        {kind:'graph.search',keyword:'飞轮',job_id:id}
+      ];
+      return Promise.all(invalid.map(step=>runStep(step,[id]).then(()=>null,e=>e.message)));
+    }""", job)
+    assert all(error and "private" not in error for error in errors)
+    assert tools.evaluate("window.calls") == []
+    summary = tools.evaluate("""runStep({
+      kind:'graph.search',job_id:'',keyword:' 飞轮 ',method:'DELETE',endpoint:'/private'
+    })""")
+    assert "反作用飞轮动量饱和" in summary and "尚未通过型号审核" in summary
+    assert "NASA" not in summary and "/private" not in summary
+    assert "匹配主题 · 0" in tools.evaluate("runStep({kind:'graph.search',keyword:'轮'.repeat(100)})")
+    assert tools.evaluate("window.calls") == [["/v1/platform/knowledge/public-seed", "GET"]] * 2
+    expect(tools.locator(".tools-history li")).to_have_count(0)
+
+
+def test_plan_projections_reject_mismatched_results_and_omit_private_fields(tools):
+    summaries = tools.evaluate("""async ()=>{
+      const job_id='JOB-'+'A'.repeat(24);
+      const data={schema_version:'astrograph-platform-job-diagnostics.v1',job_id,status:'RUNNING',
+        stage:'/private/path',log_tail:'private log',error:'private detail',llm_runtime:{key:'private key'}};
+      const invoke=api=>runStep({kind:'job.diagnostics',job_id},[job_id],{api}).catch(e=>e.message);
+      return Promise.all([
+        invoke(async()=>data),
+        invoke(async()=>({...data,job_id:'JOB-'+'B'.repeat(24)})),
+        invoke(async()=>({...data,schema_version:'wrong'})),
+        invoke(async()=>({...data,status:null})),
+        invoke(async()=>{throw Error('private error')}),
+        runStep({kind:'graph.search',keyword:'飞轮'},[],{api:async()=>({
+          schema_version:'astrograph-public-spacecraft-seed.v1',graph_kind:'UNREVIEWED_PUBLIC_REFERENCE_SEED',
+          is_flight_qualified:false,entities:[],clusters:Array.from({length:10},(_,i)=>({
+            title:i?'飞轮'+i:'飞轮/private',summary:'private excerpt',source_locator:'private source'
+          }))
+        })})
+      ]);
+    }""")
+    assert "执行中" in summaries[0]
+    assert all("无法读取任务状态" in error for error in summaries[1:-1])
+    assert "飞轮4" in summaries[-1] and "飞轮5" not in summaries[-1]
+    assert all(0 < len(text) <= 2000 and "private" not in text for text in summaries)
+
+
+def test_plan_abort_navigation_and_member_removal_ignore_late_responses(tools):
+    results = tools.evaluate("""async ()=>{
+      const job_id='JOB-'+'A'.repeat(24);
+      const run=async mode=>{
+        const controller=new AbortController(),members=new Set([job_id]);
+        let active=true,calls=0;
+        if(mode==='before') controller.abort();
+        const api=async (path,options)=>{
+          calls++;
+          if(options.signal!==controller.signal||options.cache!=='no-store') throw Error();
+          if(mode==='after') controller.abort();
+          if(mode==='switch') active=false;
+          if(mode==='remove') members.clear();
+          return {schema_version:'astrograph-platform-job-diagnostics.v1',job_id,status:'SUCCEEDED'};
+        };
+        return runStep({kind:'job.diagnostics',job_id},[],{
+          api,current:()=>active,members,signal:controller.signal
+        }).then(()=>null,e=>[e.name,calls]);
+      };
+      return Promise.all(['before','after','switch','remove'].map(run));
+    }""")
+    assert results == [["AbortError", 0]] + [["AbortError", 1]] * 3
 
 
 def test_sanitized_results_and_stale_tool_switch(tools):

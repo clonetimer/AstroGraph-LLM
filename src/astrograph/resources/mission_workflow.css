@@ -1,0 +1,103 @@
+.mission-workflow {
+  container-type:inline-size; width:100%; min-width:0; max-width:1200px; margin:auto;
+  overflow-wrap:anywhere; color:var(--text);
+}
+.mission-workflow :is(h1,h2,p,ol) {margin:0}
+.mission-workflow .screen-head,.mission-workflow .mw-line,
+.mission-workflow .mw-actions,.mission-workflow .mw-controls {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+}
+.mission-workflow .screen-head,.mission-workflow .mw-line {justify-content:space-between}
+.mission-workflow .screen-head {margin-bottom:18px}
+.mission-workflow h2,.mission-workflow .mw-line label {font-size:1.02em;font-weight:650}
+.mission-workflow .mw-layout,.mission-workflow aside {display:grid;align-items:start;gap:16px;grid-template-columns:minmax(0,1fr)}
+.mission-workflow .mw-panel {
+  min-width:0; padding:clamp(14px,1.55vw,22px); border-radius:13px;
+  border:1px solid var(--stroke); background:var(--panel);
+}
+.mission-workflow p {font-size:.91em;color:var(--muted);line-height:1.65}
+.mission-workflow small,.mission-workflow .mw-actions span,.mission-workflow .mw-line span {
+  display:block; font-size:.82em; color:var(--muted); line-height:1.65;
+}
+.mission-workflow textarea,.mission-workflow input:not([type=checkbox]),.mission-workflow select {
+  width:100%; min-width:0; padding:9px 11px; margin-top:8px; color:var(--text); background:var(--bg);
+  border:1px solid var(--stroke); border-radius:9px; font-size:.93em; text-overflow:ellipsis;
+}
+.mission-workflow textarea {resize:vertical; display:block; min-height:66px}
+.mission-workflow .mw-hint {margin-top:6px}
+.mission-workflow .mw-heading {margin:19px 0 10px}
+.mission-workflow .mw-warning,.mission-workflow .mw-notice,.mission-workflow .mw-seed {
+  padding:10px 13px; background:var(--tint); border-radius:9px; font-size:.9em; margin-bottom:13px;
+}
+.mission-workflow .mw-notice {color:var(--accent)}
+.mission-workflow .mw-error,.mission-workflow .mw-warn {color:var(--attention)}
+.mission-workflow .mw-seed p {margin:3px 0 8px;color:var(--text)}
+.mission-workflow .mw-seed .text-btn {margin-left:13px}
+.mission-workflow .mw-empty {display:grid;justify-items:center;text-align:center;gap:10px;padding:42px 18px}
+.mission-workflow .mw-plan ol {list-style:none;padding:0}
+.mission-workflow .mw-placeholder {color:var(--muted);font-size:.88em;padding:10px 0}
+.mission-workflow [data-step] {border:1px solid var(--stroke);border-radius:10px;padding:0 13px}
+.mission-workflow [data-step]+[data-step] {margin-top:8px}
+.mission-workflow [data-step]:has([aria-expanded=true]) {border-color:var(--accent)}
+.mission-workflow .mw-row {
+  display:flex; align-items:center; gap:12px; padding:11px 0;
+}
+.mission-workflow input[type=checkbox] {flex:none; width:18px; height:18px; margin:0; accent-color:var(--accent)}
+.mission-workflow .mw-edit {
+  display:grid; position:relative; flex:1; min-width:0; border:none; background:none;
+  padding:0; text-align:left; color:inherit; overflow-wrap:anywhere;
+}
+.mission-workflow .mw-edit strong {font-size:.95em;white-space:pre-wrap}
+.mission-workflow .mw-edit small {margin-top:1px}
+.mission-workflow .mw-done .mw-edit strong {color:var(--muted);text-decoration:line-through}
+.mission-workflow button.mw-edit {padding-right:21px}
+.mission-workflow button.mw-edit:hover strong {color:var(--accent)}
+.mission-workflow button.mw-edit::after {
+  content:''; position:absolute; right:5px; top:40%; width:6px;height:6px;
+  transform:rotate(45deg); border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);
+}
+.mission-workflow button.mw-edit[aria-expanded=true]::after {transform:rotate(225deg)}
+.mission-workflow .mw-editor {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px;
+  padding:12px 0; border-top:1px solid var(--stroke);
+}
+.mission-workflow .mw-editor label {display:block; min-width:0; font-size:.92em}
+.mission-workflow .mw-editor label span {font-size:.88em;color:var(--muted)}
+.mission-workflow .mw-editor :is(select,input) {display:block;margin-top:3px}
+.mission-workflow .mw-controls {grid-column:1/-1}
+.mission-workflow .mw-controls button {padding:4px; font-size:.84em}
+.mission-workflow .mw-remove {margin-left:auto;color:var(--danger)}
+.mission-workflow .mw-add {width:100%;margin-top:12px;border-style:dashed;color:var(--accent)}
+.mission-workflow .mw-next {display:grid; gap:8px}
+.mission-workflow .mw-next strong {font-size:.95em}
+.mission-workflow progress {width:100%;height:8px;border:0; border-radius:8px; overflow:hidden; accent-color:var(--accent)}
+.mission-workflow progress::-webkit-progress-bar {background:var(--panel-2)}
+.mission-workflow progress::-webkit-progress-value {background:var(--accent)}
+.mission-workflow .mw-next button {justify-self:start}
+.mission-workflow .mw-log {max-height:520px;overflow:auto;scrollbar-width:thin; margin-top:10px}
+.mission-workflow details+details {border-top:1px solid var(--stroke)}
+.mission-workflow details {padding:8px 0}
+.mission-workflow summary {cursor:pointer;font-size:.91em}
+.mission-workflow summary span {margin-right:8px;font-size:.86em}
+.mission-workflow summary::marker {color:var(--muted)}
+.mission-workflow .mw-ok {color:var(--positive)}
+.mission-workflow details p {white-space:pre-wrap;padding:9px;margin:7px 0;background:var(--bg);border-radius:8px;color:var(--text)}
+.mission-workflow .mw-preview {max-height:88dvh;overflow:auto}
+.mission-workflow .mw-preview p {margin:10px 0 14px}
+.mission-workflow .mw-preview ol {max-height:45dvh;overflow:auto;padding-left:22px}
+.mission-workflow .mw-preview li {padding:5px 0;font-size:.93em}
+.mission-workflow .mw-preview .mw-actions {justify-content:flex-end;margin-top:16px}
+@container (min-width:750px){
+  .mission-workflow .mw-layout {grid-template-columns:minmax(0,1.95fr) minmax(270px,1fr)}
+}
+@container (min-width:520px){
+  .mission-workflow .mw-editor {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mission-workflow .mw-editor label:first-child {grid-column:1/-1}
+}
+@container (max-width:390px){
+  .mission-workflow .mw-panel {padding:13px}
+  .mission-workflow [data-step] {padding:0 10px}
+  .mission-workflow .mw-row {display:grid;grid-template-columns:auto minmax(0,1fr); gap:8px}
+  .mission-workflow .mw-row [data-launch] {grid-column:2;justify-self:start}
+  .mission-workflow .mw-actions {gap:7px}
+}

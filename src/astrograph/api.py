@@ -957,6 +957,10 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
     def mission_console_asset(asset_name: str) -> Response:
         allowed = {
             "mission_orbit.svg": "image/svg+xml",
+            "mission_workflow.css": "text/css",
+            "mission_workflow.js": "application/javascript",
+            "mission_board.css": "text/css",
+            "mission_board.js": "application/javascript",
             "mission_plan.css": "text/css",
             "mission_plan.js": "application/javascript",
             "mission_guide.css": "text/css",

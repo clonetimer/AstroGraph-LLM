@@ -16,6 +16,7 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 
 function diagnostics(data) {
   // Keep paths, error text, raw logs and provider configuration out of the UI and trace.
+  if (typeof data.status!=='string' || !data.status.trim()) throw new Error();
   return {rows:[
     ['执行状态',safeState(data.status)], ['当前阶段',safeState(data.stage)],
     ['任务模式',safeState(data.work_mode)], ['执行方式',safeState(data.execution_backend)],
@@ -25,13 +26,13 @@ function diagnostics(data) {
 
 function review(data) {
   const labels={PENDING:'待复核', IN_PROGRESS:'复核中', REVIEWED:'已复核', REVIEWED_WITH_GAPS:'已复核，仍需补证'};
-  if (!Object.hasOwn(labels,data.status) || !count(data.reviewed_count) || !count(data.total_count)
+  if (typeof data.status!=='string' || !Object.hasOwn(labels,data.status) || !count(data.reviewed_count) || !count(data.total_count)
       || data.reviewed_count>data.total_count || !count(data.revision)) throw new Error();
   const rows=[
     ['复核状态',labels[data.status]], ['已复核候选',data.reviewed_count+' / '+data.total_count],
     ['待复核候选',data.total_count-data.reviewed_count], ['复核版本',data.revision],
   ];
-  if (/^[a-f0-9]{64}$/i.test(data.report_sha256)) rows.push(['报告 SHA-256',data.report_sha256]);
+  if (typeof data.report_sha256==='string' && /^[a-f0-9]{64}$/i.test(data.report_sha256)) rows.push(['报告 SHA-256',data.report_sha256]);
   return {rows, note:'这里只查询复核进度。复核记录不代表根因确诊或处置授权。'};
 }
 
@@ -72,6 +73,53 @@ const plugins = Object.freeze([
     failure:'未能读取经过来源校验的公开图谱，请稍后重试。',
   },
 ]);
+
+const reader = (api,signal) => path=>api(path,{method:'GET',cache:'no-store',signal});
+
+async function readPlugin(plugin,parameter,read,current) {
+  if (!current()) throw new Error();
+  const data=await read(plugin.endpoint(parameter.jobId));
+  if (!current() || data?.schema_version!==plugin.schema ||
+      (plugin.input==='job' && data.job_id!==parameter.jobId)) throw new Error();
+  return plugin.project(data,parameter);
+}
+
+// Workflow summaries can be saved to a project. Exclude the live tool's trace,
+// free-form graph excerpts and source locators. Only retain short topic names.
+function stepSummary(output) {
+  const lines=output.rows.map(row=>row.join(' · '));
+  for (const {title} of output.hits||[]) {
+    const safe=typeof title==='string' && /^[\p{Script=Han}A-Z0-9（）()、 ·-]{1,80}$/u.test(title)
+      && /\p{Script=Han}/u.test(title);
+    lines.push(safe?title:'主题名称已隐藏');
+  }
+  lines.push(output.note);
+  const text=lines.join('\n');
+  if (!text || text.length>2000) throw new Error();
+  return text;
+}
+
+export async function executeToolStep({api,step,signal,current,members}) {
+  const plugin=plugins.find(p=>p.id===step?.kind);
+  if (!plugin) throw new Error('该步骤不是已注册的只读工具。');
+  const {job_id:jobId='',keyword=''}=step;
+  const job=plugin.input==='job';
+  if (job) {
+    if (typeof jobId!=='string'||!JOB_ID.test(jobId)||keyword!==''||!(members instanceof Set)||!members.has(jobId))
+      throw new Error('请从当前项目选择有效的任务。');
+  } else if (jobId!=='' || typeof keyword!=='string'||!keyword.trim()||[...keyword].length>100) {
+    throw new Error('请只填写 1 至 100 个字符的检索关键词。');
+  }
+  const parameter=job?{jobId}:{keyword:keyword.trim(),limit:5};
+  const valid=()=>!signal?.aborted && typeof current==='function' && current() && (!job||members.has(jobId));
+  try {
+    const output=await readPlugin(plugin,parameter,reader(api,signal),valid);
+    if (valid()) return stepSummary(output);
+  } catch {
+    if (valid()) throw new Error(plugin.failure);
+  }
+  throw new DOMException('工具查询已取消。','AbortError');
+}
 
 function element(tag,text) {
   const node=document.createElement(tag);
@@ -253,7 +301,7 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
   const root=find('.tools-layout');
   const controller=new AbortController();
   const active=()=>!controller.signal.aborted && current() && root.parentElement===host;
-  const read=path=>api(path,{method:'GET',cache:'no-store',signal:controller.signal});
+  const read=reader(api,controller.signal);
   const choices=find('.tools-choices'), form=find('form');
   const job=find('.tools-job'), search=find('.tools-search'), keyword=find('.tools-search input');
   const limit=find('select'), run=find('button[type=submit]');
@@ -368,7 +416,7 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
       return;
     }
     resetResult();
-    const request=revision, path=plugin.endpoint(jobId);
+    const request=revision;
     const valid=()=>active() && request===revision;
     run.disabled=true;
     run.textContent='调用中…';
@@ -377,10 +425,7 @@ export function mountTools({host,api,current,jobId,chooseJob}) {
     const started=new Date(), startTime=performance.now();
     let output;
     try {
-      const data=await read(path);
-      if (!valid()) return;
-      if (data?.schema_version!==plugin.schema || (plugin.input==='job' && data.job_id!==jobId)) throw new Error();
-      output=plugin.project(data,parameter);
+      output=await readPlugin(plugin,parameter,read,valid);
     } catch {
       // Use the plugin's public failure hint instead of displaying server details.
       output=null;

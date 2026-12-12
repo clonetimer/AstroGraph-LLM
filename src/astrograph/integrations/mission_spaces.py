@@ -1,7 +1,7 @@
 """Private project organization for the mission console.
 
-Projects hold references and user-saved notes only. They never change an analysis
-job, a report, a review decision or the visibility of the referenced job.
+Projects hold personal references, notes, plans and activity summaries. Saving
+them never executes a tool or changes a job, report or review decision.
 """
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 from astrograph.integrations.upload_report import UploadReportJobStore
 
@@ -25,18 +25,59 @@ MAX_JOBS = 200
 MAX_REVISION = 2**53 - 1
 JobId = Annotated[str, StringConstraints(pattern=r"^JOB-[A-F0-9]{24}$")]
 EvidenceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
+EntryId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
+ToolKind = Literal["job.diagnostics", "review.status", "graph.search"]
 
 
-class Clip(BaseModel):
+class ProjectEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    id: EntryId
+
+
+class Clip(ProjectEntry):
     """A user-saved excerpt, never evaluated as an authorized finding."""
 
-    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
     job_id: JobId
     question: str = Field(min_length=1, max_length=700)
     answer: str = Field(min_length=1, max_length=12000)
     evidence_ids: list[EvidenceId] = Field(max_length=100)
     source: str = Field(min_length=1, max_length=120)
+
+
+class WorkflowStep(ProjectEntry):
+    title: str = Field(min_length=1, max_length=100)
+    kind: ToolKind | Literal["manual", "report", "assistant", "canvas", "upload"]
+    job_id: JobId | Literal[""]
+    keyword: str = Field(max_length=100)
+    done: bool
+
+
+class Workflow(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    goal: str = Field(min_length=1, max_length=700)
+    steps: list[WorkflowStep] = Field(min_length=1, max_length=24)
+
+
+class ProjectCard(ProjectEntry):
+    title: str = Field(min_length=1, max_length=100)
+    body: str = Field(min_length=1, max_length=4000)
+    kind: Literal["observation", "hypothesis", "check", "note"]
+    lane: Literal["inbox", "checking", "archived"]
+    pinned: bool
+    job_id: JobId | Literal[""]
+    evidence_ids: list[EvidenceId] = Field(max_length=100)
+
+
+class ToolRun(ProjectEntry):
+    """Personal history can outlive its original workflow step."""
+
+    step_id: EntryId
+    kind: ToolKind
+    job_id: JobId | Literal[""]
+    keyword: str = Field(max_length=100)
+    ok: bool
+    summary: str = Field(min_length=1, max_length=2000)
+    at: str = Field(min_length=1, max_length=48)
 
 
 class NewSpace(BaseModel):
@@ -49,15 +90,27 @@ class SpaceUpdate(NewSpace):
     note: str = Field(max_length=8000)
     job_ids: list[JobId] = Field(max_length=MAX_JOBS)
     clips: list[Clip] = Field(max_length=80)
+    workflow: Workflow | None = None
+    cards: list[ProjectCard] = Field(default_factory=list, max_length=100)
+    runs: list[ToolRun] = Field(default_factory=list, max_length=40)
 
     @model_validator(mode="after")
     def check_links(self) -> SpaceUpdate:
         jobs = set(self.job_ids)
-        if len(jobs) != len(self.job_ids) or len({c.id for c in self.clips}) != len(self.clips):
-            raise ValueError("Duplicate project reference")
-        for clip in self.clips:
-            if clip.job_id not in jobs or len(set(clip.evidence_ids)) != len(clip.evidence_ids):
-                raise ValueError("Invalid excerpt reference")
+        steps = self.workflow.steps if self.workflow else []
+        if len(jobs) != len(self.job_ids):
+            raise ValueError("Duplicate job reference")
+        for entries in (self.clips, steps, self.cards, self.runs):
+            if len({entry.id for entry in entries}) != len(entries):
+                raise ValueError("Duplicate project entry")
+            if any(entry.job_id and entry.job_id not in jobs for entry in entries):
+                raise ValueError("Job outside this project")
+        for entry in (*self.clips, *self.cards):
+            ids = entry.evidence_ids
+            if ids and (not entry.job_id or len(set(ids)) != len(ids)):
+                raise ValueError("Invalid evidence reference")
+        if any(item.kind == "graph.search" and item.job_id for item in (*steps, *self.runs)):
+            raise ValueError("Graph searches cannot target a job")
         return self
 
 
@@ -175,10 +228,14 @@ def mission_space_router(get_jobs: Callable[[], UploadReportJobStore]) -> APIRou
                         valid = False
                     if not valid:
                         raise HTTPException(422, "无法关联该任务，请从任务档案重新选择。")
-            result = Space(
-                **body.model_dump(exclude={"revision"}), id=space_id, revision=body.revision + 1,
-                updated_at=datetime.now(timezone.utc).isoformat(),
-            )
+            # Preserve fields that older clients cannot display. Recheck links on
+            # the merged project within the same revision-guarded transaction.
+            changes = {key: getattr(body, key) for key in body.model_fields_set}
+            changes.update(revision=current.revision + 1, updated_at=datetime.now(timezone.utc).isoformat())
+            try:
+                result = Space.model_validate(dict(current) | changes)
+            except ValidationError as exc:
+                raise HTTPException(409, "该任务仍有计划、卡片或运行记录关联，请刷新项目后再解绑。") from exc
             db.execute(
                 "UPDATE spaces SET updated_at=?,payload=? WHERE owner=? AND id=?",
                 (result.updated_at, result.model_dump_json(), owner, space_id),

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <title>AstroGraph · 卫星故障诊断智能体空间</title>
-  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-space" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-workflow" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_evidence.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_chat.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_tools.css" />
@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="/platform/mission/assets/mission_guide.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_canvas.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_spaces.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_workflow.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_board.css" />
 </head>
 <body data-theme="dark" data-size="standard">
   <div class="layout" id="layout">
@@ -30,7 +32,9 @@
       <nav class="nav" id="nav">
         <div class="nav-caption">智能体空间</div>
         <button class="nav-link active" data-route="command" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5h7v6H3zM14 5h7v10h-7zM3 15h7v5H3zM14 19h7"/></svg>项目概览</button>
+        <button class="nav-link" data-route="workflow" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M5 5h9a4 4 0 0 1 0 8H9a3 3 0 0 0 0 6h10m-3-3 3 3-3 3"/><circle cx="5" cy="5" r="2.5"/></svg>研判编排</button>
         <button class="nav-link" data-route="plan" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><circle cx="6" cy="5" r="2.5"/><path d="M6 8v8m5-11h10M11 12h10m-10 7h6"/><circle cx="6" cy="19" r="2.5"/></svg>任务进程</button>
+        <button class="nav-link" data-route="board" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 8v7m4-7v3m4-3v9"/></svg>研判画布</button>
         <button class="nav-link" data-route="canvas" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M4 3h16v18H4zM4 9h16m-6 0v12M7 13h4m-4 4h3"/></svg>成果工作区</button>
         <div class="nav-caption">诊断与分析</div>
         <button class="nav-link" data-route="upload" type="button" data-min-role="operator"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 5v14M5 12h14"/></svg>新建分析</button>
@@ -70,6 +74,9 @@
       </header>
       <div class="content">
         <button id="running-task" type="button" hidden>分析进行中 · 查看任务进程 →</button>
+        <button type="button" id="workflow-return" hidden></button>
+        <section class="screen" id="screen-workflow" aria-label="研判编排"><div id="workflow-host"></div></section>
+        <section class="screen" id="screen-board" aria-label="研判画布"><div id="board-host"></div></section>
         <section class="screen" id="screen-plan" aria-label="任务进程"><div id="plan-host"></div></section>
         <section class="screen" id="screen-canvas" aria-label="成果工作区"><div id="canvas-host"></div></section>
         <section class="screen active" id="screen-command" aria-label="项目概览">
@@ -96,6 +103,20 @@
               </div>
               <small>本地规则生成步骤，选择后再执行。</small>
             </div>
+          </section>
+          <section id="project-resume" aria-label="项目工作进展" hidden>
+            <button type="button" id="workflow-resume">
+              <span class="resume-label">研判计划 <small id="workflow-count"></small></span>
+              <strong></strong><progress aria-label="已完成的计划步骤" max="1" value="0"></progress>
+            </button>
+            <button type="button" id="board-resume">
+              <span class="resume-label">研判画布 <small id="board-count"></small></span>
+              <strong></strong><small id="board-checking"></small>
+            </button>
+            <button type="button" id="memory-resume">
+              <span class="resume-label">项目记忆 <small id="memory-count"></small></span>
+              <strong></strong><small id="memory-hint"></small>
+            </button>
           </section>
           <section class="panel command-first-run" id="command-first-run" hidden aria-label="开始首个研判任务">
             <div class="first-run-header">
@@ -153,6 +174,8 @@
             <header class="chat-context">
               <div><h1 id="chat-target"></h1><span id="chat-job"></span></div>
               <div class="head-actions">
+                <button id="project-memory" type="button" class="btn small" aria-haspopup="dialog" hidden>项目记忆</button>
+                <button type="button" class="btn small" id="back-to-live" hidden>返回仿真</button>
                 <button type="button" class="btn small" id="chat-switch">切换报告</button>
                 <button type="button" class="btn small" id="chat-open-report">查看报告</button>
                 <button type="button" class="btn small" id="dock-toggle" aria-expanded="false" aria-controls="chat-dock" hidden>
@@ -170,6 +193,7 @@
                 <button type="button" data-chat-suggest="有哪些日志和文献证据？">日志与文献</button>
                 <button type="button" data-chat-suggest="为什么证据不足，还需补充什么？">证据缺口</button>
                 <button type="button" data-chat-suggest="建议先核查哪些项目？">核查建议</button>
+                <button type="button" id="chat-comparison" data-chat-suggest="这两个窗口的诊断结果有哪些差异？" hidden>两窗对比</button>
                 <button type="button" id="chat-window" data-chat-suggest="本窗的检测结果和正式候选是什么？" hidden>本窗判决</button>
                 <button type="button" id="chat-model" data-chat-suggest="大模型给出了哪些判断和引用？">模型引用</button>
               </div>
@@ -342,6 +366,17 @@
   <dialog class="modal space-modal" id="guide-modal" aria-labelledby="guide-title">
     <header><h2 id="guide-title">研判计划</h2><button id="guide-close" type="button" aria-label="关闭研判计划" class="icon-btn">×</button></header>
     <div id="guide-host"></div>
+    <button id="guide-workflow" type="button" class="btn primary" hidden>编辑研判计划 →</button>
+  </dialog>
+  <dialog class="modal space-modal" id="memory-dialog" aria-labelledby="memory-title">
+    <header><h2 id="memory-title">项目记忆</h2><button id="memory-close" type="button" aria-label="关闭项目记忆" class="icon-btn">×</button></header>
+    <p class="memory-note">仅列出当前项目置顶的记录。个人记录仍需核验，带入输入框后可编辑，不会自动发送。</p>
+    <div class="field"><label for="memory-select">选择记录</label><select id="memory-select"></select></div>
+    <div id="memory-preview"></div>
+    <div class="head-actions">
+      <button id="memory-insert" type="button" class="btn primary">带入输入框</button>
+      <button id="memory-locate" type="button" class="btn">在画布中打开</button>
+    </div>
   </dialog>
   <dialog id="chat-preview" class="modal" aria-labelledby="preview-title">
     <header><h2 id="preview-title">核对发给模型的内容</h2></header>
@@ -367,10 +402,12 @@
     <dl class="evidence-source-meta" id="evidence-source-meta"></dl>
     <div class="evidence-quote-title" id="evidence-quote-title">报告保留的原文摘录</div><blockquote id="evidence-source-quote" class="evidence-source-quote"></blockquote>
     <button type="button" class="btn" id="source-to-chat" hidden>带入问答</button>
+    <button type="button" class="btn" id="source-to-board" hidden>加入研判画布</button>
+    <span role="status" id="source-board-status"></span>
     <p class="evidence-source-boundary">这里只显示报告保留的原文片段；请以原始文件和适用设备资料核验。</p>
   </dialog>
   <dialog class="modal" id="demo-modal"><h2>载入演示案例</h2><div id="demo-list"></div><form method="dialog"><button class="btn">关闭</button></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-space"></script>
+  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-workflow"></script>
 </body>
 </html>

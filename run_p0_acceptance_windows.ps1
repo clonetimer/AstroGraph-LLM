@@ -21,6 +21,10 @@ if ($RealBrowserHTTP) {
     tests/ui/test_mission_evidence.py `
     tests/ui/test_mission_model_http.py `
     tests/ui/test_mission_workspace.py `
+    tests/ui/test_mission_phase_two.py `
+    tests/ui/test_mission_workflow.py `
+    tests/ui/test_mission_board.py `
+    tests/ui/test_mission_live_chat.py `
     tests/ui/test_mission_plan.py `
     tests/ui/test_mission_guide.py `
     tests/ui/test_mission_canvas.py `

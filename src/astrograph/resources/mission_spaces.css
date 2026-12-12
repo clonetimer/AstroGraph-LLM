@@ -90,3 +90,50 @@ button.space-row { justify-content:space-between; flex-wrap:wrap }
   .space-modal { padding:15px }
   .command-metrics .metric { padding:10px; gap:4px; flex-wrap:wrap }
 }
+
+/* The same plan follows the operator across work, reports and chat. */
+#project-resume { display:grid; grid-template-columns:1.16fr 1fr 1fr; gap:14px; margin:0 0 20px }
+#project-resume button { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:7px; padding:15px 18px; min-width:0;
+  text-align:left; background:var(--panel); color:var(--text); border:1px solid var(--stroke); border-radius:13px }
+#project-resume button:hover,#workflow-return:hover { border-color:var(--accent); background:var(--tint) }
+#project-resume .resume-label { display:flex; align-items:center; gap:8px; font-weight:650; font-size:.84em; color:var(--accent) }
+#project-resume .resume-label::before { content:""; flex:none; width:8px; height:8px; border-radius:3px; background:currentColor }
+#project-resume #board-resume .resume-label { color:var(--positive) }
+#project-resume #memory-resume .resume-label { color:var(--attention) }
+#project-resume strong,#project-resume small,#workflow-return span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#project-resume small { color:var(--muted); font-size:.81em }
+#project-resume .resume-label small { font-weight:500; margin-left:auto; font-size:.93em }
+#project-resume strong { font-size:1em; font-weight:620 }
+#workflow-resume progress { width:100%; height:6px; margin-block:7px; border:0; background:var(--panel-2); border-radius:4px; overflow:hidden }
+#workflow-resume progress::-webkit-progress-bar { background:var(--panel-2) }
+#workflow-resume progress::-webkit-progress-value { background:var(--accent) }
+#workflow-return { display:flex; align-items:center; gap:15px; width:100%; min-width:0; border:1px solid var(--stroke); border-radius:10px; font-size:.85em;
+  padding:9px 14px; margin-bottom:16px; color:var(--text); text-align:left; background:var(--panel) }
+#workflow-return :is(b,strong) { color:var(--accent); flex:none; font-weight:620 }
+#workflow-return strong { margin-left:auto }
+#guide-workflow { width:100%; margin:14px 0 0 }
+#memory-dialog .memory-note { color:var(--muted); font-size:.9em; margin:0 0 16px }
+#memory-preview { margin-block:10px 18px; overflow-wrap:anywhere }
+#memory-preview>p { max-height:18dvh; overflow:auto; background:var(--panel-2); padding:12px 14px; border-radius:9px; white-space:pre-wrap; font-size:.94em }
+#memory-preview small,#source-board-status { color:var(--muted); font-size:.82em }
+#memory-text { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--stroke); border-radius:9px; padding:9px; resize:vertical }
+#source-board-status:not(:empty) { display:block; margin-top:9px }
+#screen-assistant .answer-part p { white-space:pre-wrap; overflow-wrap:anywhere }
+@media(min-width:981px) {
+  .content:has(#workflow-return:not([hidden])) #chat-workspace { height:calc(100dvh - 170px) }
+}
+@media(max-width:1060px) {
+  #project-resume { gap:8px }
+  #project-resume button { padding:12px; font-size:.91em }
+}
+@media(max-width:680px) {
+  #project-resume { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #project-resume #workflow-resume { grid-column:1/-1 }
+  #project-resume .resume-label { flex-wrap:wrap; gap:4px }
+  #project-resume button { gap:4px }
+  #workflow-return { gap:7px; flex-wrap:wrap }
+  #workflow-return span { order:1; width:100% }
+}
+@media(max-width:365px) {
+  #project-resume { grid-template-columns:minmax(0,1fr) }
+}

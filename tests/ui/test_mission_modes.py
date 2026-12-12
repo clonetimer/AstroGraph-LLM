@@ -151,7 +151,7 @@ def test_static_extension_binds_exact_window_and_rejects_mismatch(desktop, serve
     root = server + "/v1/platform/jobs/" + job
     session = "12345678-1234-1234-1234-123456789012"
     live = server + "/v1/platform/simulation/compact/live-sessions/"
-    binding = {"episode_id":"synthetic","window_index":0,"start_s":0,"end_s":1022}
+    binding = {"episode_id":"example","window_index":0,"start_s":0,"end_s":1022}
     window = {"snapshot_sha256":"a"*64,"binding":binding}
     other = {"snapshot_sha256":"b"*64,"binding":{**binding,"window_index":1}}
     page.route(live+"current", lambda r: r.fulfill(json={

@@ -133,3 +133,74 @@ def test_changed_window_binding_with_unchanged_count(monitor):
     page.get_by_role("button", name="刷新会话").click()
     expect(page.locator(".ml-windows button")).to_be_disabled()
     expect(page.locator(".ml-windows button")).to_contain_text("无法核对报告")
+
+
+def test_out_of_project_window_cannot_read_or_ask(monitor):
+    page = monitor
+    page.evaluate("""() => {
+      sessionData.status='stopped';
+      window.closeView=monitor({
+        host:document.querySelector('#monitor'), current:()=>true, inProject:()=>false,
+        openJob:()=>calls.push('unexpected report'), askWindow:()=>calls.push('unexpected chat'),
+        api:async path=>{calls.push(path);return path.includes('observations') ? feed : sessionData}
+      });
+    }""")
+    page.locator(".ml-ask").click()
+    expect(page.get_by_role("alert")).to_contain_text("全部任务")
+    page.locator(".ml-windows button").click()
+    assert page.evaluate("calls") == [BASE + "current", BASE + SESSION + "/observations?limit=60"]
+
+
+def test_pair_defaults_when_second_window_arrives_and_retains_user_selection(monitor):
+    page = monitor
+    page.clock.install()
+    page.evaluate("""() => {
+      window.appendWindow=(index,sha)=>{
+        sessionData.accepted_samples=512+index*256;
+        sessionData.completed_windows=index+1;
+        sessionData.windows.push({window_index:index, end_s:1022+512*index,
+          job_id:'synthetic-'+index,snapshot_sha256:sha.repeat(64),actual_model_calls:0});
+      };
+      start();
+    }""")
+    expect(page.locator("[data-compare]")).to_be_hidden()
+    page.evaluate("appendWindow(1,'b')")
+    page.clock.fast_forward(2100)
+    first, second = page.locator("[data-primary]"), page.locator("[data-reference]")
+    expect(first).to_have_value("b" * 64)
+    expect(second).to_have_value("a" * 64)
+    first.select_option("a" * 64)
+    expect(page.locator("[data-compare]")).to_be_disabled()
+    second.select_option("b" * 64)
+    page.evaluate("appendWindow(2,'c')")
+    page.clock.fast_forward(2100)
+    expect(page.locator(".ml-windows button")).to_have_count(3)
+    expect(first).to_have_value("a" * 64)
+    expect(second).to_have_value("b" * 64)
+    expect(page.locator("[data-compare]")).to_be_enabled()
+
+
+def test_wait_for_new_telemetry_before_revealing_session_windows(monitor):
+    page = monitor
+    page.evaluate("""() => {
+      sessionData.status='stopped';
+      start(path => {
+        if(!path.includes('observations'))return sessionData;
+        if(sessionData.telemetry_session_id==='synthetic')return feed;
+        return new Promise(resolve=>{window.resumeRead=()=>resolve(feed)});
+      });
+    }""")
+    expect(page.locator(".ml-reading")).to_have_text("4 V")
+    page.evaluate("""() => {
+      feed.telemetry_session_id=sessionData.telemetry_session_id='second';
+      feed.samples.at(-1).values.a=8;
+      sessionData.windows[0].job_id='second-report';
+    }""")
+    page.get_by_role("button", name="刷新会话").click()
+    page.wait_for_function("!!window.resumeRead")
+    expect(page.locator(".ml-body")).to_be_hidden(timeout=1000)
+    expect(page.locator(".ml-windows button")).to_have_count(0)
+    page.evaluate("resumeRead()")
+    expect(page.locator(".ml-reading")).to_have_text("8 V")
+    page.locator(".ml-windows button").click()
+    assert page.evaluate("window.opened") == "second-report"
