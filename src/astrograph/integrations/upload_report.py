@@ -3457,16 +3457,20 @@ class UploadReportJobStore:
             "requires_human_review": requires_human_review,
         }
 
-    def overview(self, *, limit: int = 50) -> dict[str, Any]:
+    def overview(self, *, limit: int = 50, job_ids: set[str] | None = None) -> dict[str, Any]:
         limit = max(1, min(int(limit), 200))
         jobs: list[dict[str, Any]] = []
         for root in sorted(self.root.glob("JOB-*")):
+            if job_ids is not None and root.name not in job_ids:
+                continue
             meta = root / "job.json"
             if not meta.is_file():
                 continue
             try:
                 job = json.loads(meta.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
+                continue
+            if job_ids is not None and (not isinstance(job, dict) or job.get("job_id") != root.name):
                 continue
             jobs.append(job)
         jobs.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)

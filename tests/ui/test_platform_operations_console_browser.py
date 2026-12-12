@@ -349,6 +349,7 @@ def test_graph_workbench_navigation_auth_and_candidate_provenance():
             return new Response(JSON.stringify(payload),{status:200,headers:{'content-type':'application/json'}});
           };
         }""")
+        page.locator('#nav-knowledge-more > summary').click()
         page.locator('[data-view="graph-review"]').click()
         page.locator('#graph-review-credential').fill('one-time-local-secret')
         page.locator('#graph-login-form button[type="submit"]').click()
@@ -423,6 +424,7 @@ def test_material_multihop_guard_is_visible_and_unknown_is_not_certified() -> No
         assert 'ABSTAIN' in container.get_by_role('status').inner_text()
         assert '无法确诊根因' in container.get_by_role('status').inner_text()
         assert '未经独立证实' in container.inner_text()
+        container.locator('[data-report-tab="graph"]').click()
         assert 'ABSTAIN_NO_APPROVED_PATH' in container.inner_text()
         assert container.locator('summary', has_text='2～3 跳证据约束推理').count() == 1
         browser.close()
@@ -464,12 +466,13 @@ def test_hierarchical_rag_stages_and_unverified_modality_are_visible_without_cau
         container=page.locator('#result-content')
         assert container.get_by_role('status').is_visible()
         assert 'ABSTAIN' in container.get_by_role('status').inner_text()
-        retrieval=container.locator('summary',has_text='文档 → 章节 → 片段')
+        container.locator('[data-report-tab="evidence"]').click()
+        retrieval=container.locator('summary',has_text='检索细节与术语扩展')
         assert retrieval.count()==1
         retrieval.click()
         assert '排除未审/不安全模态片段 3' in container.inner_text()
         assert '表头（原文上下文）' in container.inner_text()
-        container.locator('summary',has_text='查看检索计划、阶段和模态覆盖').click()
+        assert '文献段落仅说明主题相关，不能直接证明当前故障原因' in container.inner_text()
         assert 'CURATED_SYNONYM' in container.inner_text()
         assert 'SECTION_SELECTION' in container.inner_text()
         browser.close()

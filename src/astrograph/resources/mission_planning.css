@@ -1,0 +1,81 @@
+.mp-dialog.modal {
+  --mp-pad:clamp(13px,3vw,24px);
+  width:min(810px,calc(100vw - 24px)); max-width:none; max-height:min(90dvh,890px);
+  padding:0; overflow-wrap:anywhere; overscroll-behavior:contain;
+}
+.mp-dialog[open] {
+  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto;
+}
+.mp-dialog [hidden],.mp-dialog .ev-foot [data-ask],.mp-dialog p:empty {display:none}
+.mp-dialog :is(header,footer) {padding:15px var(--mp-pad)}
+.mp-dialog .mp-line,.mp-dialog .mp-actions {display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px}
+.mp-dialog .mp-line {justify-content:space-between}
+.mp-dialog header {border-bottom:1px solid var(--stroke); padding-bottom:0}
+.mp-dialog header h2 {margin:0; font-size:1.14em}
+.mp-dialog header ol {
+  display:flex; gap:clamp(12px,3vw,30px); list-style:none; padding:0; margin:10px 0 0; counter-reset:stages;
+}
+.mp-dialog header li {
+  display:flex; align-items:center; gap:7px; min-width:0; font-size:.85em;
+  padding:6px 0 12px; border-bottom:2px solid transparent; color:var(--muted);
+}
+.mp-dialog header li::before {
+  counter-increment:stages; content:counter(stages); background:var(--panel-2);
+  width:21px; line-height:21px; border-radius:50%; text-align:center; font-size:.92em;
+}
+.mp-dialog header [aria-current] {color:var(--accent); border-color:currentColor; font-weight:650}
+.mp-dialog header [aria-current]::before {background:var(--accent); color:var(--accent-text)}
+.mp-dialog .mp-body {padding:17px var(--mp-pad); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin}
+.mp-dialog .mp-goal {
+  padding:10px 14px; border-radius:10px; background:var(--tint); margin-bottom:15px;
+}
+.mp-dialog .mp-goal small {color:var(--accent); font-weight:650}
+.mp-dialog .mp-goal p {color:var(--text); font-size:.95em; white-space:pre-wrap}
+.mp-dialog .mp-sources {display:grid; gap:10px 14px; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.mp-dialog .mp-sources label {min-width:0; font-size:.9em; font-weight:600}
+.mp-dialog .mp-sources select {display:block; height:42px; margin-top:5px; font-weight:400}
+.mp-dialog .mp-body p[role=status] {font-size:.85em; margin:12px 0 9px}
+.mp-dialog .mp-body [data-mp-model-status] {color:var(--attention)}
+.mp-dialog .ev-browser .ev-filters :is(select,input[type=search]) {margin:0; padding:5px 8px}
+.mp-dialog .ev-list {grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start}
+.mp-dialog .ev-card {padding-bottom:9px}
+.mp-dialog .ev-card label input {margin-left:auto}
+.mp-dialog .ev-card .ev-location {margin-bottom:5px}
+.mp-dialog .ev-foot:has([aria-expanded][hidden]) {display:none}
+.mp-dialog .mp-intro {font-size:.87em; margin-bottom:8px; font-weight:600; color:var(--text)}
+.mp-dialog [data-mp-quotes] article,.mp-dialog [data-mp-list] article {
+  border:1px solid var(--stroke); border-radius:10px; padding:12px 15px; margin-top:9px;
+}
+.mp-dialog [data-mp-quotes] strong {font-size:.84em; color:var(--accent)}
+.mp-dialog [data-mp-quotes] p,.mp-dialog [data-mp-list] article>p {
+  white-space:pre-wrap; margin:4px 0 0; font-size:.88em;
+}
+.mp-dialog [data-mp-quotes] p {color:var(--text)}
+.mp-dialog [data-mp-list] article:has(:checked) {border-color:var(--accent)}
+.mp-dialog [data-mp-list] label {
+  display:flex; cursor:pointer; gap:8px 11px; flex-wrap:wrap; align-items:center;
+}
+.mp-dialog [data-mp-list] strong {font-size:.95em; flex:1; min-width:0}
+.mp-dialog [data-mp-list] label span {
+  font-size:.8em; padding:2px 7px; border-radius:5px; color:var(--accent); background:var(--tint);
+}
+.mp-dialog [data-mp-list] details {padding:6px 0 0}
+.mp-dialog [data-mp-list] summary {font-size:.8em; color:var(--accent)}
+.mp-dialog footer {border-top:1px solid var(--stroke)}
+.mp-dialog .mp-actions {justify-content:flex-end}
+.mp-dialog .mp-actions small {flex:1 1 155px}
+.mp-dialog .mp-actions :is(.btn,select) {margin:0; min-height:39px; width:auto; font-size:.87em}
+.mp-dialog footer [role=alert] {margin-bottom:9px; font-size:.88em; color:var(--attention)}
+@media (max-width:620px){
+  .mp-dialog .mp-sources,.mp-dialog .ev-list {grid-template-columns:minmax(0,1fr)}
+  .mp-dialog .mp-actions small {flex-basis:100%}
+  .mp-dialog .mp-actions :is(.btn,select) {font-size:.82em; padding:6px 8px}
+  .mp-dialog [data-mp-list] label span {flex-basis:100%; margin-left:29px}
+  .mp-dialog header ol {gap:0; justify-content:space-between}
+  .mp-dialog header li {font-size:.78em}
+  .mp-dialog header li::before {display:none}
+}
+@media (max-height:480px){
+  .mp-dialog[open] {display:block; overflow:auto}
+  .mp-dialog .mp-body {overflow:visible}
+}

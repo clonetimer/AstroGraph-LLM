@@ -41,6 +41,9 @@ from astrograph.integrations.upload_report import (
     platform_html,
 )
 from astrograph.integrations.platform_state import PlatformStateRepository
+from astrograph.integrations.mission_spaces import SPACE_PATH, mission_space_router, project_job_ids
+from astrograph.integrations.report_chat import ReportChatError, ReportChatRequest, ask_report
+from astrograph.integrations.mission_planning import MissionPlanRequest, suggest_plan
 from astrograph.integrations.platform_secrets import PlatformSecretStore
 from astrograph.integrations.material_engine_settings import (
     MaterialEngineRegistry, MaterialEngineSettings, EngineUpdateRequest,
@@ -446,6 +449,11 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
         role = required_role(request.method, request.url.path)
         if role is None:
             return await call_next(request)
+        privacy_headers = (
+            {"Cache-Control": "no-store"}
+            if (request.url.path.startswith(("/v1/platform/settings/", SPACE_PATH))
+                or request.url.path.endswith(("/report-chat", "/mission-plan"))) else {}
+        )
         identity = (account_identity(request) if app.state.auth_config.mode == "accounts"
                     else authenticate_request(request, app.state.auth_config))
         if identity is None:
@@ -457,7 +465,7 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
                     request_id=request.headers.get("X-Request-ID", ""),
                     details=auth_error_details(app.state.auth_config, role),
                 ),
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": "Bearer", **privacy_headers},
             )
         if not identity.permits(role):
             return JSONResponse(
@@ -468,11 +476,11 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
                     request_id=request.headers.get("X-Request-ID", ""),
                     details=auth_error_details(app.state.auth_config, role),
                 ),
+                headers=privacy_headers,
             )
         request.state.auth_identity = identity
         response = await call_next(request)
-        if request.url.path.startswith('/v1/platform/settings/'):
-            response.headers['Cache-Control'] = 'no-store'
+        response.headers.update(privacy_headers)
         response.headers["X-AstroGraph-Auth-Mode"] = identity.mode
         return response
 
@@ -638,6 +646,13 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.url.path.startswith(SPACE_PATH):
+            return JSONResponse(status_code=422, content={"detail": "请检查项目名称、版本、任务与摘录。"},
+                                headers={"Cache-Control": "no-store"})
+        if request.url.path.endswith(("/report-chat", "/mission-plan")):
+            # Never echo user questions, pasted secrets or validation inputs.
+            return JSONResponse(status_code=422, content={"detail": "请检查模型、输入长度和所选证据。"},
+                                headers={"Cache-Control": "no-store"})
         return JSONResponse(
             status_code=422,
             content=error_payload(
@@ -943,8 +958,33 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
     @app.get("/platform/mission/assets/{asset_name}", include_in_schema=False)
     def mission_console_asset(asset_name: str) -> Response:
         allowed = {
+            "mission_orbit.svg": "image/svg+xml",
+            "mission_planning.css": "text/css",
+            "mission_planning.js": "application/javascript",
+            "mission_registry.css": "text/css",
+            "mission_registry.js": "application/javascript",
+            "mission_collaboration.css": "text/css",
+            "mission_collaboration.js": "application/javascript",
+            "mission_workflow.css": "text/css",
+            "mission_workflow.js": "application/javascript",
+            "mission_board.css": "text/css",
+            "mission_board.js": "application/javascript",
+            "mission_plan.css": "text/css",
+            "mission_plan.js": "application/javascript",
+            "mission_guide.css": "text/css",
+            "mission_guide.js": "application/javascript",
+            "mission_canvas.css": "text/css",
+            "mission_canvas.js": "application/javascript",
+            "mission_spaces.css": "text/css",
+            "mission_spaces.js": "application/javascript",
             "mission_console.css": "text/css",
             "mission_console.js": "application/javascript",
+            "mission_tools.js": "application/javascript",
+            "mission_evidence.css": "text/css",
+            "mission_chat.css": "text/css",
+            "mission_tools.css": "text/css",
+            "mission_evidence.js": "application/javascript",
+            "mission_chat.js": "application/javascript",
             "mission_demo_cases.json": "application/json",
             "home.css": "text/css",
             "home.js": "application/javascript",
@@ -1044,6 +1084,8 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
                         'reason':type(exc).__name__} # do not leak backend secrets
         app.state.mission_probe=result
         return {'llm':{**result,'configured':bool(config.get('enabled')),'model':str(config.get('model') or '')}}
+
+    app.include_router(mission_space_router(get_upload_report_store))
 
     @app.get("/v1/platform/mission/identity")
     def mission_identity(request: Request) -> dict:
@@ -1628,12 +1670,13 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
         return reviews.detail(job_id, report)
 
     @app.get('/v1/platform/material-knowledge/report-reviews')
-    def material_report_review_queue(request: Request, response: Response,
+    def material_report_review_queue(request: Request, response: Response, space_id: str | None = None,
                                      limit: int = Query(default=80, ge=1, le=200)) -> dict:
         _material_review_memory(request)
         response.headers['Cache-Control']='no-store'
         store=get_upload_report_store()
-        jobs=store.overview(limit=limit).get('recent_jobs', [])
+        ids = project_job_ids(store.root, request, space_id) if space_id is not None else None
+        jobs = store.overview(limit=limit, job_ids=ids).get('recent_jobs', [])
         items=[]
         for job in jobs:
             if job.get('artifact_kind') != 'RESULT_LOG_REVIEW' or job.get('status')!='SUCCEEDED':
@@ -1959,6 +2002,40 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
             raise ResourceNotFoundError("Platform job not found.", details={"job_id": job_id}) from exc
         except ValueError as exc:
             raise StateConflictError(str(exc), details={"job_id": job_id}) from exc
+
+    def _check_report_model_request(request: Request) -> None:
+        origin = request.headers.get("origin")
+        if (origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}"
+                or request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}):
+            raise HTTPException(status_code=403, detail="仅支持同源请求。")
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="请使用 JSON 提交请求。")
+
+    @app.exception_handler(ReportChatError)
+    async def report_model_error(request: Request, exc: ReportChatError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc)},
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/v1/platform/jobs/{job_id}/report-chat")
+    def report_chat(job_id: str, body: ReportChatRequest, request: Request) -> dict:
+        """Operator-only follow-up on selected excerpts. Does not change the job or report."""
+        _check_report_model_request(request)
+        return ask_report(get_upload_report_store(), job_id, body)
+
+    @app.post("/v1/platform/jobs/{job_id}/mission-plan")
+    def mission_plan(job_id: str, body: MissionPlanRequest, request: Request) -> dict:
+        """Suggest steps for operator review. Never save a project or execute an action."""
+        _check_report_model_request(request)
+        store = get_upload_report_store()
+        # A planner opened from a project may outlive an edit or removal in another tab.
+        project = request.headers.get("x-mission-project")
+        revision = request.headers.get("x-mission-revision")
+        if project is not None or revision is not None:
+            if not project or not revision or not revision.isascii() or not revision.isdigit() or len(revision) > 16:
+                raise ReportChatError(422, "请重新打开项目并核对版本。")
+            if job_id not in project_job_ids(store.root, request, project, int(revision)):
+                raise ReportChatError(409, "当前任务已不在项目内，请刷新。")
+        return suggest_plan(store, job_id, body, if_match=request.headers.get("if-match"))
 
     @app.get("/v1/platform/jobs/{job_id}/visualization")
     def get_upload_report_visualization(job_id: str) -> dict:

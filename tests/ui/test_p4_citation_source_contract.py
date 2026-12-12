@@ -20,6 +20,31 @@ FIXTURE = ROOT / "research-evaluations" / "p4-e5-browser-20261107" / "citation_s
 MODEL_REPORT = ROOT / "research-evaluations" / "p4-e3-local-pilot-20261107" / "platform_tc01_zh" / "report.json"
 
 
+def _report_for_citation_labels(data: dict) -> dict:
+    """Use the pilot report when present, or render the public synthetic reference."""
+    if MODEL_REPORT.is_file():
+        return json.loads(MODEL_REPORT.read_text(encoding="utf-8"))
+
+    candidate = data["uploaded_reference"]["candidate"]
+    hit = candidate["reference_retrieval"]["hits"][0]
+    return {
+        "analysis_engine": {"kind": "llm", "name": "合成引用样例"},
+        "analysis": {
+            "material_reasoning": {"candidates": [candidate]},
+            "knowledge_enrichment": {
+                "model_explanation": {
+                    "status": "AVAILABLE_REQUIRES_EXPERT_REVIEW",
+                    "claims": [{
+                        "kind": "LOCAL_KNOWLEDGE",
+                        "text": hit["quote"],
+                        "citation_ids": [hit["knowledge_id"]],
+                    }],
+                },
+            },
+        },
+    }
+
+
 def test_graph_and_historical_source_dialogs_in_chrome() -> None:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
     html = (RESOURCES / "mission_console.html").read_text(encoding="utf-8")
@@ -88,7 +113,7 @@ def test_graph_and_historical_source_dialogs_in_chrome() -> None:
             if evidence_dir:
                 page.locator("#evidence-detail").screenshot(path=str(evidence_dir / f"{index:02d}_{case}.png"))
             page.evaluate("document.querySelector('#evidence-detail').close()")
-        model_report = json.loads(MODEL_REPORT.read_text(encoding="utf-8"))
+        model_report = _report_for_citation_labels(data)
         labels = page.evaluate(
             """report => {
                 S.report = report;

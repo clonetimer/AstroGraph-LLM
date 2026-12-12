@@ -50,7 +50,7 @@ def test_engine_settings_navigation_save_probe_and_rollback(live_platform):
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True,**({'executable_path': os.environ['ASTROGRAPH_CHROMIUM_EXECUTABLE']} if os.environ.get('ASTROGRAPH_CHROMIUM_EXECUTABLE') else {}),args=['--no-sandbox'])
         page=browser.new_page(viewport={'width':1280,'height':850})
-        page.goto(live_platform+'/platform#engine',wait_until='domcontentloaded')
+        page.goto(live_platform+'/platform/legacy#engine',wait_until='domcontentloaded')
         page.locator('#view-engine.active').wait_for(timeout=15000)
         page.wait_for_function("document.querySelector('#engine-revision-label').textContent.includes('默认配置')",timeout=15000)
         page.locator('#engine-rag-docs').fill('12')

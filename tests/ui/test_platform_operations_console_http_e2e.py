@@ -100,6 +100,7 @@ def test_real_http_upload_preflight_run_result_and_direct_knowledge(live_platfor
         page.on("response", lambda response: responses.setdefault(response.url, []).append(response.status))
         page.goto(base_url + "/platform/legacy", wait_until="networkidle")
         page.locator('[data-view="new"]').click()
+        page.locator("#input-flow").select_option("legacy")
         page.locator("#file-input").set_input_files(files)
         page.locator("#preflight-btn").click()
         page.locator("#start-btn").wait_for(state="visible", timeout=30_000)
@@ -130,11 +131,10 @@ def test_real_http_upload_preflight_run_result_and_direct_knowledge(live_platfor
         direct = context.new_page()
         direct_responses: dict[str, list[int]] = {}
         direct.on("response", lambda response: direct_responses.setdefault(response.url, []).append(response.status))
-        direct.goto(base_url + "/platform#knowledge", wait_until="networkidle")
-        direct.wait_for_function(
-            "!document.querySelector('#knowledge-operations')?.innerText.includes('正在读取')",
-            timeout=30_000,
-        )
+        direct.goto(base_url + "/platform/legacy#knowledge", wait_until="networkidle")
+        direct.locator(".knowledge-optional > summary").click()
+        direct.locator(".knowledge-optional > details > summary").click()
+        direct.locator('[data-knowledge-panel="system"]').wait_for(state="visible", timeout=30_000)
         knowledge = direct.locator("#knowledge-operations").inner_text()
         maintenance_statuses = [status for url, statuses in direct_responses.items() if url.endswith("/maintenance") for status in statuses]
         assert maintenance_statuses == [200]
