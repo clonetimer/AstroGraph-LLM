@@ -64,4 +64,4 @@ testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
 
 [tool.setuptools.package-data]
-astrograph = ["resources/*.json", "resources/*.html", "resources/*.css", "resources/*.js"]
+astrograph = ["resources/*.json", "resources/*.html", "resources/*.css", "resources/*.js", "resources/*.svg"]

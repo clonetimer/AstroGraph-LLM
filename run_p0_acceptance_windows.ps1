@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 Write-Host 'AstroGraph P0 regression: accounts, upload, preflight, reports, events.'
 python -m pytest -q tests/test_mission_rbac_20261011.py `
+  tests/test_mission_spaces.py `
   tests/test_report_chat.py `
   tests/test_mission_console_integration.py `
   tests/test_command_center_overview_20261011.py `
@@ -19,6 +20,10 @@ if ($RealBrowserHTTP) {
     tests/ui/test_mission_chat.py `
     tests/ui/test_mission_evidence.py `
     tests/ui/test_mission_model_http.py `
+    tests/ui/test_mission_workspace.py `
+    tests/ui/test_mission_plan.py `
+    tests/ui/test_mission_guide.py `
+    tests/ui/test_mission_canvas.py `
     tests/ui/test_mission_modes.py `
     tests/ui/test_mission_report_navigation.py `
     tests/ui/test_mission_tools.py `

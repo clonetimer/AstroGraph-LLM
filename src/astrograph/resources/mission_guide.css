@@ -1,0 +1,57 @@
+.mission-guide {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:14px;
+  margin-top:16px; font-size:.93em; color:var(--text); overflow-wrap:anywhere;
+}
+.mission-guide .mg-context {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mission-guide .mg-context span {
+  font-size:.83em; padding:3px 8px; background:var(--tint); color:var(--accent);
+  border-radius:6px; font-weight:600;
+}
+.mission-guide small,.mission-guide .mg-summary {font-size:.9em;color:var(--muted);line-height:1.6}
+.mission-guide .mg-goal {margin:0;max-height:5em;overflow:auto;white-space:pre-wrap}
+.mission-guide fieldset {
+  margin:0; min-width:0; padding:4px; border:none; border-radius:10px;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5em),1fr)); gap:4px; background:var(--panel-2);
+}
+.mission-guide fieldset label {cursor:pointer;position:relative}
+.mission-guide fieldset input {position:absolute;inset:0;opacity:0;margin:0;padding:0;width:100%;height:100%;cursor:pointer}
+.mission-guide fieldset span {
+  display:block; font-size:.92em; font-weight:600; text-align:center;
+  border-radius:7px; padding:8px 2px; color:var(--muted);
+}
+.mission-guide input:checked+span {background:var(--panel);color:var(--accent);box-shadow:0 1px 4px #142e5318}
+.mission-guide input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
+.mission-guide .mg-select {display:flex;align-items:center;gap:12px;font-size:.93em}
+.mission-guide .mg-select span{flex:none;color:var(--muted)}
+.mission-guide .mg-select select {
+  flex:1; width:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:var(--text); border:1px solid var(--stroke); border-radius:8px; background:var(--panel); padding:9px;
+}
+.mission-guide .mg-summary {margin:0}
+.mission-guide ol {list-style:none;margin:0;padding:0;counter-reset:guide-step}
+.mission-guide li {counter-increment:guide-step; margin:0}
+.mission-guide li+li {margin-top:8px}
+.mission-guide button {
+  display:flex; width:100%; align-items:center; gap:12px; border:1px solid var(--stroke); border-radius:10px;
+  text-align:left; color:var(--text); padding:12px 14px; background:var(--panel);
+}
+.mission-guide button::before {
+  content:counter(guide-step); width:26px; height:26px; display:grid; place-items:center; flex:none;
+  color:var(--accent); background:var(--tint); border-radius:50%; font-size:.9em; font-weight:650;
+}
+.mission-guide button span:first-child {min-width:0}
+.mission-guide button span:last-child {margin-left:auto;color:var(--accent);font-size:1.2em}
+.mission-guide button small {display:block;margin-top:2px}
+.mission-guide button:hover {background:var(--tint);border-color:var(--accent)}
+.mission-guide li:first-child button::before {background:var(--accent);color:var(--accent-text)}
+.mission-guide .mg-note {font-size:.82em}
+@media(max-width:540px){
+  .mission-guide{gap:10px}
+  .mission-guide fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mission-guide button{gap:8px;padding:10px}
+  .mission-guide .mg-select{display:grid;gap:4px}
+  .mission-guide .mg-select select{width:100%}
+}
+.mg-checks { background:var(--tint); padding:14px 16px; border-radius:10px; font-size:.94em }
+.mg-checks ul { margin:5px 0 0; padding-left:19px; color:var(--muted) }
+.mg-checks li+li { margin-top:4px }

@@ -41,6 +41,7 @@ from astrograph.integrations.upload_report import (
     platform_html,
 )
 from astrograph.integrations.platform_state import PlatformStateRepository
+from astrograph.integrations.mission_spaces import SPACE_PATH, mission_space_router, project_job_ids
 from astrograph.integrations.report_chat import ReportChatError, ReportChatRequest, ask_report
 from astrograph.integrations.platform_secrets import PlatformSecretStore
 from astrograph.integrations.material_engine_settings import (
@@ -447,6 +448,10 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
         role = required_role(request.method, request.url.path)
         if role is None:
             return await call_next(request)
+        privacy_headers = (
+            {"Cache-Control": "no-store"}
+            if request.url.path.startswith(("/v1/platform/settings/", SPACE_PATH)) else {}
+        )
         identity = (account_identity(request) if app.state.auth_config.mode == "accounts"
                     else authenticate_request(request, app.state.auth_config))
         if identity is None:
@@ -458,7 +463,7 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
                     request_id=request.headers.get("X-Request-ID", ""),
                     details=auth_error_details(app.state.auth_config, role),
                 ),
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": "Bearer", **privacy_headers},
             )
         if not identity.permits(role):
             return JSONResponse(
@@ -469,11 +474,11 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
                     request_id=request.headers.get("X-Request-ID", ""),
                     details=auth_error_details(app.state.auth_config, role),
                 ),
+                headers=privacy_headers,
             )
         request.state.auth_identity = identity
         response = await call_next(request)
-        if request.url.path.startswith('/v1/platform/settings/'):
-            response.headers['Cache-Control'] = 'no-store'
+        response.headers.update(privacy_headers)
         response.headers["X-AstroGraph-Auth-Mode"] = identity.mode
         return response
 
@@ -639,6 +644,9 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if request.url.path.startswith(SPACE_PATH):
+            return JSONResponse(status_code=422, content={"detail": "请检查项目名称、版本、任务与摘录。"},
+                                headers={"Cache-Control": "no-store"})
         if request.url.path.endswith("/report-chat"):
             # Never echo user questions, pasted secrets or validation inputs.
             return JSONResponse(status_code=422, content={"detail": "请检查模型、问题长度和所选证据。"},
@@ -948,6 +956,15 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
     @app.get("/platform/mission/assets/{asset_name}", include_in_schema=False)
     def mission_console_asset(asset_name: str) -> Response:
         allowed = {
+            "mission_orbit.svg": "image/svg+xml",
+            "mission_plan.css": "text/css",
+            "mission_plan.js": "application/javascript",
+            "mission_guide.css": "text/css",
+            "mission_guide.js": "application/javascript",
+            "mission_canvas.css": "text/css",
+            "mission_canvas.js": "application/javascript",
+            "mission_spaces.css": "text/css",
+            "mission_spaces.js": "application/javascript",
             "mission_console.css": "text/css",
             "mission_console.js": "application/javascript",
             "mission_tools.js": "application/javascript",
@@ -1055,6 +1072,8 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
                         'reason':type(exc).__name__} # do not leak backend secrets
         app.state.mission_probe=result
         return {'llm':{**result,'configured':bool(config.get('enabled')),'model':str(config.get('model') or '')}}
+
+    app.include_router(mission_space_router(get_upload_report_store))
 
     @app.get("/v1/platform/mission/identity")
     def mission_identity(request: Request) -> dict:
@@ -1639,12 +1658,13 @@ def create_app(service: AstroGraphService | None = None) -> FastAPI:
         return reviews.detail(job_id, report)
 
     @app.get('/v1/platform/material-knowledge/report-reviews')
-    def material_report_review_queue(request: Request, response: Response,
+    def material_report_review_queue(request: Request, response: Response, space_id: str | None = None,
                                      limit: int = Query(default=80, ge=1, le=200)) -> dict:
         _material_review_memory(request)
         response.headers['Cache-Control']='no-store'
         store=get_upload_report_store()
-        jobs=store.overview(limit=limit).get('recent_jobs', [])
+        ids = project_job_ids(store.root, request, space_id) if space_id is not None else None
+        jobs = store.overview(limit=limit, job_ids=ids).get('recent_jobs', [])
         items=[]
         for job in jobs:
             if job.get('artifact_kind') != 'RESULT_LOG_REVIEW' or job.get('status')!='SUCCEEDED':

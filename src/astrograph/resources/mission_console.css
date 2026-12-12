@@ -838,3 +838,6 @@ button:not(:disabled):active{transform:none}
 .window-facts dl{display:grid;grid-template-columns:minmax(96px,22%) minmax(0,1fr);gap:12px;margin-block:24px}
 .window-facts dd{margin:0}
 .window-facts dt,.window-facts p{color:var(--muted)}
+
+/* Keep native controls within the available width while secondary styles load. */
+#space-goal { max-width:100% }

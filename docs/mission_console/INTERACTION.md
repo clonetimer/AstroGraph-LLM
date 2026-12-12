@@ -1,8 +1,55 @@
-# 卫星故障诊断工作台
+# 卫星故障诊断智能体空间
 
-从 `/platform` 打开事件中心。材料分析与问答示例使用随仓库提供的反作用轮合成案例，以规则引擎生成基础报告。图中任务编号和报告摘要由隔离测试服务生成。
+从 `/platform` 进入项目概览。首次使用可以从“全部任务”直接开始，或点击“新建项目”，把同一设备、工况或异常事件的多次研判整理在一起。下图使用独立测试服务和内置合成案例，分析结果由规则引擎生成。
 
-![首次研判入口](../screenshots/mission/welcome.png)
+![项目概览与当前任务](../screenshots/mission/project.png)
+
+## 从异常现象开始
+
+1. 选择“反作用轮异常”示例，或输入“反作用轮电流和温度同时升高，如何核查？”。点击“生成计划”。
+2. 在“新建研判”检查材料清单。可切换至“核对证据”“报告对照”或“工具查询”，根据当前项目内的任务和账号权限选择下一步。
+3. 选择“带入问题，准备材料”后可继续修改问题。若已有材料，先确认是否保留材料并替换问题。材料齐全会触发预检，点击“开始分析”才会提交分析。
+4. 也可以从首页选择演示案例。示例提供合成材料和预设问题，载入时会提示确认替换已编辑的内容。
+
+计划使用本地关键词规则和当前任务状态，不调用模型、工具或诊断服务。材料清单是核对建议，计划本身不代表已完成的分析。没有可用报告时，界面会说明还缺哪些输入。
+
+![首次使用](../screenshots/mission/welcome.png)
+
+![本地规则建议与可选操作](../screenshots/mission/guide.png)
+
+[手机深色主题](../screenshots/mission/mobile-space.png)
+
+## 管理项目和跟踪进度
+
+- **关联任务**　在“管理项目”中勾选已有任务，可用关键词搜索最近 200 项，也可输入历史任务的完整编号。每个项目最多关联 200 项。已有项目中点击“开始分析”时，先关联预检对应的任务，再提交执行。关联失败会阻止本次提交。
+- **切换范围**　点击左上角的项目名选择其他项目或“全部任务”。任务搜索、档案、事件、报告选择、任务进程、成果对照和复核队列随之切换。切换会清空当前问答和材料草稿，已提交的任务继续运行。当前标签页刷新时恢复仍可访问的项目和当前任务。带 `?job=` 的外部任务链接从“全部任务”打开。
+- **任务进程**　选中任务后查看已记录的阶段、引擎调用状态和复核情况。页面可见时，有排队或执行中任务每 5 秒刷新一次，其余情况每 30 秒刷新一次。只展示服务已记录的事件，历史记录截断时阶段可能不完整。任务完成后可直接阅读报告、追问证据或带入成果对照。
+- **解除关联**　同一任务可同时属于多个项目。解除关联会移除本项目中该任务的问答摘录。删除项目会移除其关联、笔记和摘录。两项操作都保留原任务、诊断报告、复核记录和其他项目。
+
+![任务阶段及后续操作](../screenshots/mission/progress.png)
+
+## 整理成果
+
+在“成果工作区”选择一份或两份已完成的材料分析报告。逐项核查设备范围、故障候选、待补证据及出处。点击候选下方的证据编号可定位本列原文。两列相同的编号可能对应不同材料。下图故意选择了不同分系统的案例，用于展示范围提醒，不能据此推导两者的因果关系。
+
+![材料报告对照和范围提示](../screenshots/mission/comparison.png)
+
+在具体项目的证据问答中，点击某条回答的“保存到成果”，保存问题、回答、来源和引用编号。每个项目最多保存 80 条。打开“问答摘录”后可继续追问，平台会回到原报告并标明个人摘录。摘录不会自动送给模型。切换报告或刷新后，未主动保存的聊天内容不会保留。
+
+项目笔记最多 8000 字，需手动保存。两处同时编辑时，旧版本保存将被拒绝，请复制未保存的文字再刷新核对。“导出摘要”会生成 Markdown 文件，包含选中的报告及其证据、当前项目的全部摘录和已保存笔记。导出前请核对内容范围。个人整理不改变正式报告或专家复核结论。
+
+![已保存的问答摘录和笔记](../screenshots/mission/notebook.png)
+
+### 保存范围与权限
+
+| 部署或身份 | 项目可见性与操作 |
+| --- | --- |
+| 账号登录 | 按平台账号保存。分析人员与管理员可编辑自己的项目。只读与仅复核角色可查阅本身份下的内容。 |
+| Bearer 令牌 | 按令牌区分项目，换令牌后不会继承旧令牌的记录。 |
+| 本机或关闭鉴权 | 同一模式内共用项目，适合单人使用。多人使用请配置账号。 |
+| 独立静态前端 | 使用全部任务，支持计划、进程和材料报告对照。项目存储与模型追问依赖本仓库的 FastAPI 服务。 |
+
+项目是个人整理方式，原始任务访问权仍由平台控制。项目数据保存在平台根目录的 `mission_spaces.sqlite3`，随平台数据一起备份。笔记和摘录可能含有原文，按材料的保密要求管理。前端不在本地存储中保存笔记或对话。
 
 ## 从材料到报告
 
@@ -60,7 +107,7 @@
 
 ## 任务查找和复核
 
-按 Ctrl + K 或 ⌘ + K 搜索当前账号最近 100 项任务。上下方向键移动，Enter 打开，Esc 关闭。任务档案可按状态过滤。未完成任务打开事件研判，已完成任务打开报告。只有具备复核权限的账号才能提交复核意见。
+按 Ctrl + K 或 ⌘ + K 搜索当前项目关联的任务，在“全部任务”范围搜索最近 100 项任务。上下方向键移动，Enter 打开，Esc 关闭。任务档案可按状态过滤。未完成任务打开事件研判，已完成任务打开报告。只有具备复核权限的账号才能提交复核意见。
 
 ## 可选的同源部署
 
@@ -92,7 +139,7 @@ python scripts/build_mission_frontend.py dist/mission --extensions
 
 ```powershell
 $env:ASTROGRAPH_MODE_SCREENSHOTS = "runs/mission-screenshots"
-python -m pytest -q tests/ui/test_mission_modes.py tests/ui/test_mission_model_http.py
+python -m pytest -q tests/ui/test_mission_workspace.py tests/ui/test_mission_modes.py tests/ui/test_mission_model_http.py
 ```
 
 测试在本地启动隔离的 HTTP 服务，扩展接口使用合成回执。测试会核对本地检索期间没有写请求、模型追问只发送选定内容、切换任务会清空问答、插件确认前只生成草案、错配窗口无法打开，以及旧请求的响应不会覆盖当前任务。
@@ -101,9 +148,9 @@ python -m pytest -q tests/ui/test_mission_modes.py tests/ui/test_mission_model_h
 
 | 参考 | 在本项目中的应用 |
 | --- | --- |
-| [ClawsGO Science](https://clawsgo.cn/) 与 [ScienceOra](https://www.scienceora.ai/portal/) | 从最近报告继续，沿引用回查原文，对照证据与调用记录 |
+| [ClawsGO Science](https://clawsgo.cn/) 与 [ScienceOra](https://www.scienceora.ai/portal/) | 按项目整理多轮研判，沿引用回查原文，跨报告对照并记录摘录与笔记 |
 | [Element Plus X](https://element-plus-x.com/en/components/editorSender/) 与 [Ant Design X Vue](https://ant-design-x-vue.netlify.app/) | 可编辑问题模板、分组附件、证据标签和发送前预览 |
-| [CopilotKit](https://www.copilotkit.ai/) 与 [ObjectUI](https://github.com/objectstack-ai/objectui) | 绑定当前任务，按工具定义展示参数、结果和耗时，手动回填与确认 |
+| [CopilotKit](https://www.copilotkit.ai/) 与 [ObjectUI](https://github.com/objectstack-ai/objectui) | 在当前项目内选择下一步，按任务状态展示进程和可用操作，按工具定义展示参数、结果和耗时 |
 | [Lobe UI](https://github.com/lobehub/lobe-ui) 与 [TDesign Chat](https://tdesign.tencent.com/react-chat/getting-started) | 分离消息正文、引用与操作，支持停止等待、重新核对及深浅主题 |
 
 保留原生 JavaScript、CSS 和 FastAPI 交付方式。浏览器运行时无需连接上述网站。

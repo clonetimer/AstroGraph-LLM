@@ -1,0 +1,196 @@
+"""Private project organization for the mission console.
+
+Projects hold references and user-saved notes only. They never change an analysis
+job, a report, a review decision or the visibility of the referenced job.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Annotated, Any
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from astrograph.integrations.upload_report import UploadReportJobStore
+
+SPACE_PATH = "/v1/platform/mission/spaces"
+MAX_JOBS = 200
+MAX_REVISION = 2**53 - 1
+JobId = Annotated[str, StringConstraints(pattern=r"^JOB-[A-F0-9]{24}$")]
+EvidenceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
+
+
+class Clip(BaseModel):
+    """A user-saved excerpt, never evaluated as an authorized finding."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    job_id: JobId
+    question: str = Field(min_length=1, max_length=700)
+    answer: str = Field(min_length=1, max_length=12000)
+    evidence_ids: list[EvidenceId] = Field(max_length=100)
+    source: str = Field(min_length=1, max_length=120)
+
+
+class NewSpace(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class SpaceUpdate(NewSpace):
+    revision: int = Field(ge=1, le=MAX_REVISION)
+    note: str = Field(max_length=8000)
+    job_ids: list[JobId] = Field(max_length=MAX_JOBS)
+    clips: list[Clip] = Field(max_length=80)
+
+    @model_validator(mode="after")
+    def check_links(self) -> SpaceUpdate:
+        jobs = set(self.job_ids)
+        if len(jobs) != len(self.job_ids) or len({c.id for c in self.clips}) != len(self.clips):
+            raise ValueError("Duplicate project reference")
+        for clip in self.clips:
+            if clip.job_id not in jobs or len(set(clip.evidence_ids)) != len(clip.evidence_ids):
+                raise ValueError("Invalid excerpt reference")
+        return self
+
+
+class Space(SpaceUpdate):
+    id: str
+    updated_at: str
+
+
+def _owner(request: Request) -> str:
+    identity = request.state.auth_identity
+    # Account logins must survive session rotation. Separate bearer tokens may
+    # share a display subject, including the default 'token-user'.
+    if identity.mode == "bearer":
+        token = request.headers["authorization"].partition(" ")[2]
+        fingerprint = hashlib.sha256((identity.subject + "\0" + token).encode()).hexdigest()
+        return "bearer:" + fingerprint
+    if identity.mode == "accounts":
+        return "accounts:" + identity.subject
+    # These two modes lack individual logins. Each has its own shared workspace.
+    return identity.mode + ":shared"
+
+
+def _check_write(request: Request) -> None:
+    origin = request.headers.get("origin")
+    if (
+        (origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}")
+        or request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}
+    ):
+        raise HTTPException(403, "请在当前站点修改项目。")
+    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if request.method != "DELETE" and content_type != "application/json":
+        raise HTTPException(415, "请使用 JSON 提交项目。")
+
+
+@contextmanager
+def _database(root: Path, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    root.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(root / "mission_spaces.sqlite3", timeout=10)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS spaces (
+            owner TEXT NOT NULL, id TEXT NOT NULL, updated_at TEXT NOT NULL, payload TEXT NOT NULL,
+            PRIMARY KEY (owner, id)
+        )""")
+        # Lock before checking the revision, including across worker processes.
+        if write:
+            db.execute("BEGIN IMMEDIATE")
+        yield db
+
+
+def _current(db: sqlite3.Connection, owner: str, space_id: str, revision: int | None = None) -> Space:
+    row = db.execute("SELECT payload FROM spaces WHERE owner=? AND id=?", (owner, space_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "未找到该项目。")
+    current = Space.model_validate_json(row[0])
+    if revision is not None and current.revision != revision:
+        raise HTTPException(409, "项目已在其他页面更新，请刷新后再操作。")
+    return current
+
+
+def project_job_ids(root: Path, request: Request, space_id: str) -> set[str]:
+    with _database(root) as db:
+        space = _current(db, _owner(request), space_id)
+    return set(space.job_ids)
+
+
+def mission_space_router(get_jobs: Callable[[], UploadReportJobStore]) -> APIRouter:
+    router = APIRouter(prefix=SPACE_PATH)
+    root = Path(
+        os.environ.get("ASTROGRAPH_PLATFORM_ROOT") or (Path.home() / ".astrograph" / "platform")
+    ).expanduser().resolve()
+
+    @router.get("")
+    def list_spaces(request: Request) -> dict[str, list[Space]]:
+        with _database(root) as db:
+            rows = db.execute(
+                "SELECT payload FROM spaces WHERE owner=? ORDER BY updated_at DESC, id",
+                (_owner(request),),
+            )
+            return {"spaces": [Space.model_validate_json(row[0]) for row in rows]}
+
+    @router.get("/{space_id}/overview")
+    def space_overview(request: Request, space_id: str) -> dict[str, Any]:
+        ids = project_job_ids(root, request, space_id)
+        return get_jobs().overview(limit=MAX_JOBS, job_ids=ids)
+
+    @router.post("", status_code=201)
+    def create_space(request: Request, body: NewSpace) -> Space:
+        _check_write(request)
+        with _database(root, write=True) as db:
+            result = Space(
+                id=str(uuid4()), name=body.name, revision=1, note="", job_ids=[], clips=[],
+                updated_at=datetime.now(timezone.utc).isoformat(),
+            )
+            db.execute(
+                "INSERT INTO spaces (owner,id,updated_at,payload) VALUES (?,?,?,?)",
+                (_owner(request), result.id, result.updated_at, result.model_dump_json()),
+            )
+            return result
+
+    @router.put("/{space_id}")
+    def update_space(request: Request, space_id: str, body: SpaceUpdate) -> Space:
+        _check_write(request)
+        owner = _owner(request)
+        with _database(root, write=True) as db:
+            current = _current(db, owner, space_id, body.revision)
+            # An old job may have been archived elsewhere. Allow the operator to
+            # edit the note or detach that link without reading the missing file.
+            additions = set(body.job_ids).difference(current.job_ids)
+            if additions:
+                jobs = get_jobs()
+                for job_id in additions:
+                    try:
+                        metadata = jobs.get(job_id)
+                        valid = isinstance(metadata, dict) and metadata.get("job_id") == job_id
+                    except (KeyError, ValueError, OSError):
+                        valid = False
+                    if not valid:
+                        raise HTTPException(422, "无法关联该任务，请从任务档案重新选择。")
+            result = Space(
+                **body.model_dump(exclude={"revision"}), id=space_id, revision=body.revision + 1,
+                updated_at=datetime.now(timezone.utc).isoformat(),
+            )
+            db.execute(
+                "UPDATE spaces SET updated_at=?,payload=? WHERE owner=? AND id=?",
+                (result.updated_at, result.model_dump_json(), owner, space_id),
+            )
+            return result
+
+    @router.delete("/{space_id}", status_code=204, response_model=None)
+    def delete_space(request: Request, space_id: str, revision: int = Query(ge=1, le=MAX_REVISION)) -> None:
+        _check_write(request)
+        owner = _owner(request)
+        with _database(root, write=True) as db:
+            _current(db, owner, space_id, revision)
+            db.execute("DELETE FROM spaces WHERE owner=? AND id=?", (owner, space_id))
+
+    return router

@@ -1,0 +1,107 @@
+/* Subgrid aligns corresponding facts, including when one report has more gaps. */
+.mission-canvas {
+  container-type:inline-size; min-width:0; width:100%; margin:0 auto; max-width:1220px;
+  overflow-wrap:anywhere;
+}
+.mission-canvas .screen-head {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:12px; margin-bottom:20px;
+}
+.mission-canvas h1,.mission-canvas h2,.mission-canvas h3,.mission-canvas p { margin:0 }
+.mission-canvas h2 { font-size:1.04em }
+.mission-canvas h3 { font-size:.88em; margin-bottom:7px }
+.mission-canvas .mc-context { margin-top:4px; color:var(--muted); font-size:.92em }
+.mission-canvas .mc-intro,.mission-canvas .mc-footer,.mission-canvas .mc-actions {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px;
+}
+.mission-canvas .mc-intro { margin-bottom:12px }
+.mission-canvas .mc-intro span,.mission-canvas small {
+  font-size:.81em; font-weight:400; color:var(--muted); line-height:1.65;
+}
+.mission-canvas small { display:block }
+.mission-canvas .mc-board,.mission-canvas .mc-personal {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:14px;
+}
+.mission-canvas .mc-personal { margin-top:16px; align-items:start }
+.mission-canvas .mc-panel {
+  min-width:0; padding:clamp(13px,1.45vw,20px); border-radius:10px;
+  border:1px solid var(--stroke); background:var(--panel); color:var(--text);
+}
+.mission-canvas .mc-board>:only-child { grid-column:1/-1 }
+.mission-canvas .mc-panel label {
+  display:flex; min-width:0; gap:12px; align-items:center;
+  font-size:.9em; font-weight:650; color:var(--accent); white-space:nowrap;
+}
+.mission-canvas .mc-board article:last-child:not(:only-child) label { color:var(--positive) }
+.mission-canvas select,.mission-canvas textarea {
+  color:var(--text); background:var(--bg); border:1px solid var(--stroke); border-radius:9px;
+  width:100%; min-width:0; font-weight:400; padding:9px 10px; font-size:.93em;
+}
+.mission-canvas select { flex:1; text-overflow:ellipsis }
+.mission-canvas textarea { display:block; line-height:1.7; resize:vertical; min-height:100px }
+.mission-canvas .mc-empty {
+  display:flex; align-items:center; justify-content:center; flex-direction:column;
+  text-align:center; min-height:94px; padding:18px; font-size:.9em; color:var(--muted);
+}
+.mission-canvas .mc-report,.mission-canvas .mc-section { min-width:0 }
+.mission-canvas .mc-meta {
+  display:grid; gap:3px; min-width:0; margin-top:14px;
+  padding:12px 14px; background:var(--panel-2); border-radius:10px;
+}
+.mission-canvas .mc-meta strong { font-size:.94em; color:var(--attention) }
+.mission-canvas .mc-meta span { font-size:.88em }
+.mission-canvas .mc-section {
+  padding:13px 0; border-bottom:1px solid var(--stroke);
+}
+.mission-canvas ul { margin:0; padding-left:1.25em; line-height:1.7; font-size:.88em }
+.mission-canvas li+li { margin-top:6px }
+.mission-canvas li::marker { color:var(--muted) }
+.mission-canvas .mc-sources,.mission-canvas .mc-clips {
+  overflow-y:auto; max-height:350px; scrollbar-width:thin; overscroll-behavior:contain;
+}
+.mission-canvas .mc-clips { max-height:480px }
+.mission-canvas summary {
+  color:var(--text); padding:7px 4px; font-size:.9em; font-weight:550;
+  cursor:pointer; border-radius:7px;
+}
+.mission-canvas summary::marker { color:var(--accent) }
+.mission-canvas summary:hover { background:var(--tint) }
+.mission-canvas summary:focus-visible { outline-offset:-2px }
+.mission-canvas .mc-clips details+details { border-top:1px solid var(--stroke) }
+.mission-canvas details[open] { padding-bottom:10px }
+.mission-canvas details small { margin:0 6px }
+.mission-canvas details p {
+  margin:7px 4px; padding:10px 12px; border-radius:8px; background:var(--bg);
+  white-space:pre-wrap; line-height:1.7; tab-size:2; font-size:.88em;
+}
+.mission-canvas .mc-actions { justify-content:flex-start; padding-top:8px }
+.mission-canvas .mc-footer { margin-top:10px }
+.mission-canvas .text-btn { color:var(--accent); padding:6px 5px; font-size:.87em; border-radius:6px }
+.mission-canvas .text-btn:hover { background:var(--tint) }
+.mission-canvas .mc-references { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 8px }
+.mission-canvas .mc-references button {
+  padding:2px 7px; font-variant-numeric:tabular-nums; background:var(--panel-2);
+  min-width:0; overflow-wrap:anywhere;
+}
+.mission-canvas .mc-references button:hover { text-decoration:underline }
+.mission-canvas [data-remove] { color:var(--attention); margin-left:auto }
+.mission-canvas .mc-tip,.mission-canvas .mc-footnote { color:var(--muted); font-size:.86em; line-height:1.8 }
+.mission-canvas .mc-footnote { margin:14px 0 0 }
+@container (min-width:750px) {
+  .mission-canvas .mc-board,.mission-canvas .mc-personal {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  @supports (grid-template-rows:subgrid) {
+    .mission-canvas .mc-board .mc-panel:not(:only-child),
+    .mission-canvas .mc-board .mc-panel:not(:only-child) .mc-report {
+      display:grid; grid-template-rows:subgrid; grid-template-columns:minmax(0,1fr);
+      grid-row:span 6; row-gap:0;
+    }
+    .mission-canvas .mc-board .mc-panel:not(:only-child) .mc-report,
+    .mission-canvas .mc-board .mc-empty { grid-row:span 5 }
+  }
+}
+.mission-canvas .mc-warning {
+  color:var(--attention); margin:0 0 14px; padding:10px 14px; border-radius:8px;
+  background:color-mix(in srgb,var(--attention) 9%,var(--panel)); font-size:.9em;
+}

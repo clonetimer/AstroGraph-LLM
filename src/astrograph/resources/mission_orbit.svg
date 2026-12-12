@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 260" fill="none">
+  <defs>
+    <linearGradient id="fade">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".26" stop-color="white"/>
+    </linearGradient>
+    <mask id="feather">
+      <path fill="url(#fade)" d="M0 0h460v260H0z"/>
+    </mask>
+    <radialGradient id="limb">
+      <stop offset=".7" stop-color="#0f3989" stop-opacity=".2"/>
+      <stop offset=".9" stop-color="#2586fc" stop-opacity=".48"/>
+      <stop offset=".975" stop-color="#36afff" stop-opacity=".7"/>
+      <stop offset=".988" stop-color="#66dfff" stop-opacity=".8"/>
+      <stop offset=".993" stop-color="#d1f8ff"/>
+      <stop offset=".995" stop-color="#63cfff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#449dff" stop-opacity=".2"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#9aebff"/>
+      <stop offset=".25" stop-color="#49cfff" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#2a99ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lens" cx=".38" cy=".25" r=".75">
+      <stop stop-color="#62f8ff"/>
+      <stop offset=".36" stop-color="#0871cd"/>
+      <stop offset=".78" stop-color="#122561"/>
+      <stop offset="1" stop-color="#257eee"/>
+    </radialGradient>
+    <linearGradient id="metal" x2=".8" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".38" stop-color="#d5eeff"/>
+      <stop offset=".79" stop-color="#87b1e9"/>
+      <stop offset="1" stop-color="#accffd"/>
+    </linearGradient>
+    <linearGradient id="foil" x1=".23" y1="0" x2=".8" y2="1">
+      <stop stop-color="#ffe197"/>
+      <stop offset=".32" stop-color="#ee9628"/>
+      <stop offset=".57" stop-color="#ffd660"/>
+      <stop offset=".83" stop-color="#cd7519"/>
+      <stop offset="1" stop-color="#fecc60"/>
+    </linearGradient>
+    <linearGradient id="barrel" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#0a1c43"/>
+      <stop offset=".26" stop-color="#1b3462"/>
+      <stop offset=".6" stop-color="#6889bb"/>
+      <stop offset=".87" stop-color="#c4dfff"/>
+      <stop offset="1" stop-color="#4271b0"/>
+    </linearGradient>
+    <linearGradient id="cells" x1="0" y1="1" x2=".9" y2="0">
+      <stop stop-color="#1d6adb"/>
+      <stop offset=".39" stop-color="#1448a1"/>
+      <stop offset=".62" stop-color="#0e3485"/>
+      <stop offset=".93" stop-color="#235ab8"/>
+      <stop offset="1" stop-color="#358cf3"/>
+    </linearGradient>
+    <linearGradient id="shine" x1=".2" y1="0" x2=".75" y2="1">
+      <stop stop-color="#89eaff" stop-opacity="0"/>
+      <stop offset=".29" stop-color="#89eaff" stop-opacity=".1"/>
+      <stop offset=".43" stop-color="#89eaff" stop-opacity=".43"/>
+      <stop offset=".6" stop-color="#8bebff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="globe"><circle cx="464" cy="627" r="481"/></clipPath>
+    <g id="spark" fill="white">
+      <path d="M0-4 .64-.64 4 0 .64.64 0 4-.64.64-4 0-.64-.64Z"/>
+    </g>
+    <g id="node">
+      <circle r="15" fill="url(#glow)"/>
+      <circle r="2.2" fill="#fff"/>
+    </g>
+    <g id="array">
+      <path d="M0 61h36v3H0z" fill="#061b4a"/>
+      <rect width="36" height="62" rx=".7" fill="url(#cells)" stroke="#c3eaff" stroke-width="1.15"/>
+      <path d="M0 10.33h36M0 20.67h36M0 31h36M0 41.33h36M0 51.67h36M9 0v62M18 0v62M27 0v62" stroke="#9ddaff" stroke-width=".68"/>
+      <path d="M4.5 0v62M13.5 0v62M22.5 0v62M31.5 0v62" stroke="#89d1ff" stroke-opacity=".58" stroke-width=".45"/>
+      <path d="M0 1v60M1 0h34" stroke="white" stroke-opacity=".78" stroke-width="1.3"/>
+    </g>
+    <g id="wing">
+      <path d="M1 32h110" stroke="#0b2148" stroke-width="6"/>
+      <path d="M1 31h110" stroke="#acd3ff" stroke-width="2"/>
+      <path d="M37 3v56M75 3v56" stroke="#1a3d78" stroke-width="4"/>
+      <use href="#array"/>
+      <use href="#array" x="38"/>
+      <use href="#array" x="76"/>
+      <path d="M0 0h112v62H0z" fill="url(#shine)"/>
+      <path d="M37 5v7m0 38v7M75 5v7m0 38v7" stroke="#ffc454" stroke-width="3"/>
+    </g>
+    <g id="rivet">
+      <circle r="1.6" fill="#294e8a"/>
+      <circle cy="-.5" r="1" fill="#f6fbff"/>
+    </g>
+    <g id="vents" stroke="#1b3d73" stroke-width="1.8">
+      <path d="M0 0h15M0 4h15M0 8h15M0 12h15M0 16h15M0 20h15"/>
+    </g>
+  </defs>
+
+  <!-- Orbital tracks and a graticule clipped to the terrestrial limb. -->
+  <g mask="url(#feather)">
+    <g fill="#cbecff">
+      <circle cx="52" cy="68" r="1.1"/><circle cx="92" cy="28" r=".7"/>
+      <circle cx="202" cy="34" r="1.2"/><circle cx="302" cy="21" r=".7"/>
+      <circle cx="412" cy="9" r=".9"/><circle cx="440" cy="109" r="1.1"/>
+      <circle cx="66" cy="203" r=".9"/><circle cx="210" cy="214" r="1.3"/>
+      <circle cx="169" cy="90" r=".9"/><circle cx="87" cy="134" r=".7"/>
+      <use href="#spark" x="132" y="66"/><use href="#spark" x="376" y="126"/>
+      <use href="#spark" x="347" y="33"/><use href="#spark" x="125" y="231"/>
+    </g>
+    <g stroke="#7fc3ff" stroke-width=".75">
+      <ellipse cx="266" cy="121" rx="235" ry="78" transform="rotate(-9 266 121)" stroke-opacity=".43"/>
+      <ellipse cx="268" cy="117" rx="229" ry="76" transform="rotate(-41 268 117)" stroke-opacity=".48" stroke-dasharray="3 5"/>
+      <circle cx="266" cy="120" r="101" stroke-opacity=".25"/>
+      <circle cx="266" cy="120" r="108" stroke-width="4" stroke-dasharray=".7 6.37" stroke-opacity=".34"/>
+    </g>
+    <use href="#node" x="115" y="82.27"/>
+    <circle cx="464" cy="627" r="485" fill="url(#limb)"/>
+    <g clip-path="url(#globe)" stroke="#b2e6ff" stroke-width=".8" stroke-opacity=".34">
+      <circle cx="464" cy="627" r="474"/>
+      <circle cx="464" cy="627" r="457"/>
+      <circle cx="464" cy="627" r="431"/>
+      <circle cx="464" cy="627" r="395"/>
+      <path d="M227 207q33 18 54 67M281 182q23 23 41 93M338 162q15 33 26 103M402 150q9 40 10 120M461 146v121"/>
+      <path d="M195 265 303 211l49 36 43-71 81 50M303 211l92-35M352 247l124-21" stroke-opacity=".7"/>
+      <use href="#node" x="303" y="211"/>
+      <use href="#node" x="395" y="176"/>
+      <use href="#node" x="352" y="247"/>
+    </g>
+    <path d="M0 223Q188 280 483 88" stroke="#b5e6ff" stroke-opacity=".47" stroke-width=".85"/>
+    <use href="#node" x="413" y="131"/>
+  </g>
+
+  <!-- Mechanisms, then wings and bus in a common axonometric projection. -->
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M190 148 238 130M298 108 342 91" stroke="#071734" stroke-width="10"/>
+    <path d="M190 145 238 127M298 105 342 88" stroke="#acd8ff" stroke-width="5"/>
+    <path d="m323 93 5-2M199 142l6-2" stroke="#f9bb41" stroke-width="8"/>
+    <use href="#wing" transform="matrix(.92 -.355 .365 .80 80.19 159.16)"/>
+    <use href="#wing" transform="matrix(.92 -.355 .365 .80 320.34 66.50)"/>
+
+    <path d="m241 165-6 29m47-39 7 19" stroke="#a9cbff" stroke-width="1.7"/>
+    <circle cx="235" cy="194" r="1.65" fill="#fff"/>
+    <path d="M226 81 295 54.38 321.4 96.38 303.9 153.08 234.9 179.7 208.5 137.7Z" fill="#142c56" stroke="#07173f" stroke-width="2.5"/>
+
+    <!-- The shaded face and solar wing drive. -->
+    <g transform="matrix(.44 .70 -.25 .81 226 81)">
+      <path d="M0 0h60v70H0z" fill="#4f75ad" stroke="#c1dcff" stroke-width="2"/>
+      <rect x="4" y="4" width="52" height="62" rx="2" fill="url(#foil)" stroke="#142749" stroke-width="2"/>
+      <path d="M4 4l14 13 13-7 20 16 5-22ZM4 66l5-21 12 17 8-12 26 16Z" fill="#fff6b0" opacity=".6"/>
+      <path d="M4 30 19 16l-9 35ZM38 5l10 23-9 6 17 30-1-56-6 17Z" fill="#b4580b" opacity=".62"/>
+      <path d="M7 17h46M7 53h46" stroke="#713b18" stroke-width="1.8"/>
+      <circle cx="30" cy="35" r="16" fill="#345382" stroke="#fff1c1" stroke-width="2"/>
+      <circle cx="30" cy="35" r="11" fill="#112348" stroke="#95bdf1" stroke-width="4"/>
+      <use href="#rivet" x="6" y="7"/><use href="#rivet" x="54" y="62"/>
+    </g>
+    <path d="m230 131-22 8.5" stroke="#183760" stroke-width="12"/>
+    <path d="m230 128-22 8.5" stroke="#bbe6ff" stroke-width="4"/>
+
+    <!-- Front panel, insulation and optics. -->
+    <g transform="matrix(.92 -.355 -.25 .81 252.4 123)">
+      <path d="M0 0h75v70H0z" fill="url(#metal)" stroke="#ddf4ff" stroke-width="1.8"/>
+      <path d="M2 2h71v66H2z" stroke="#284c80" stroke-width="2"/>
+      <path d="M6 7h63v54H6z" fill="#577db2" stroke="#4274ad" stroke-width="2"/>
+      <rect x="9" y="10" width="57" height="48" rx="4" fill="#bcd7fb"/>
+      <rect x="12" y="13" width="52" height="42" rx="6" fill="#405987"/>
+      <path d="M7 61h61v4H7z" fill="url(#foil)"/>
+      <use href="#rivet" x="5" y="5"/><use href="#rivet" x="70" y="5"/>
+      <use href="#rivet" x="5" y="65"/><use href="#rivet" x="70" y="65"/>
+      <circle cx="38" cy="34" r="25" fill="#152953" stroke="#ecf7ff" stroke-width="2"/>
+    </g>
+    <path d="M262 155q-6-12 10-23t23-2l11 17-34 24Z" fill="url(#barrel)"/>
+    <g transform="matrix(.92 -.355 -.25 .81 288.95 152.48)">
+      <circle r="23" fill="#25457a" stroke="#c6e5ff" stroke-width="3.6"/>
+      <circle r="18.5" fill="#091836" stroke="#7cabe2" stroke-width="1.2"/>
+      <circle r="13.7" fill="url(#lens)" stroke="#4283c2" stroke-width="1.1"/>
+      <circle r="7" fill="#0a275b"/>
+      <path d="M-10-2Q-6-11 3-10" stroke="#d2feff" stroke-width="2.6"/>
+      <circle cx="6" cy="5" r="2.3" fill="#66ccff"/>
+    </g>
+
+    <!-- Sunlit instrument deck, telemetry antennas and dish. -->
+    <g transform="matrix(.92 -.355 .44 .70 226 81)">
+      <path d="M0 0h75v60H0z" fill="url(#metal)" stroke="#f4fbff" stroke-width="2"/>
+      <path d="M4 4h67v52H4zM49 4v52M4 46h45" stroke="#527bb1" stroke-width="1.2"/>
+      <path d="M9 48h36v6H9z" fill="url(#foil)"/>
+      <use href="#vents" x="53" y="10"/>
+      <rect x="53" y="35" width="15" height="15" rx="2" fill="#5781bb"/>
+      <rect x="56" y="38" width="9" height="9" rx="1" fill="#162e57"/>
+      <circle cx="24" cy="25" r="17" fill="#648cbd" stroke="white" stroke-width="1.5"/>
+      <circle cx="24" cy="25" r="12" fill="#25416e"/>
+      <use href="#rivet" x="4" y="4"/><use href="#rivet" x="71" y="4"/>
+      <use href="#rivet" x="4" y="56"/><use href="#rivet" x="71" y="56"/>
+    </g>
+    <path d="m298 72 9-34m-46 50-3-24" stroke="#e9f5ff" stroke-width="1.7"/>
+    <path d="m296 75 2-8" stroke="#e3aa40" stroke-width="4"/>
+    <circle cx="307" cy="38" r="1.7" fill="white"/>
+    <path d="m253 93 1-21 6-3 9 16-7 7Z" fill="url(#barrel)" stroke="#234b86"/>
+    <g transform="translate(250 55) rotate(-28)">
+      <path d="M-26 0q5 19 26 19T26 0Z" fill="url(#barrel)" stroke="#9fceff"/>
+      <path d="M-16 2q2 12 16 17Q13 14 16 2" stroke="#9ac4f1"/>
+      <ellipse rx="26" ry="10.5" fill="url(#metal)" stroke="#fff" stroke-width="1.5"/>
+      <ellipse rx="17" ry="6.5" fill="#8fb6de"/>
+      <path d="M-21 4 0-19 21 4M0-19V8" stroke="#35598e" stroke-width="1.4"/>
+      <path d="M0-17v-6" stroke="#ffc35e" stroke-width="5"/>
+      <path d="M-2-23h4" stroke="white" stroke-width="2"/>
+    </g>
+  </g>
+</svg>

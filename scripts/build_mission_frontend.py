@@ -17,6 +17,9 @@ def build(output: Path, *, extensions: bool = False) -> None:
     page = page.replace("<body ", '<body data-static="true" ', 1)
     names = ["mission_console.js", "mission_console.css", "mission_tools.js", "mission_demo_cases.json"]
     names.extend(["mission_evidence.css", "mission_chat.css", "mission_tools.css", "mission_evidence.js", "mission_chat.js"])
+    names.append("mission_orbit.svg")
+    for module in ("spaces", "guide", "plan", "canvas"):
+        names.extend([f"mission_{module}.css", f"mission_{module}.js"])
     if extensions:
         names.extend(["mission_live.js", "mission_plugins.js", "mission_windows.js"])
         page = page.replace("<body ", '<body data-extensions="enabled" ', 1)

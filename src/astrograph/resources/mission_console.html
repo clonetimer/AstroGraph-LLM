@@ -4,21 +4,35 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
-  <title>AstroGraph · 智能故障分析</title>
-  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-evidence" />
+  <title>AstroGraph · 卫星故障诊断智能体空间</title>
+  <link rel="stylesheet" href="/platform/mission/assets/mission_console.css?v=20261212-space" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_evidence.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_chat.css" />
   <link rel="stylesheet" href="/platform/mission/assets/mission_tools.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_plan.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_guide.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_canvas.css" />
+  <link rel="stylesheet" href="/platform/mission/assets/mission_spaces.css" />
 </head>
 <body data-theme="dark" data-size="standard">
   <div class="layout" id="layout">
     <aside class="sidebar" id="sidebar" aria-label="主导航">
       <div class="brand"><div class="brand-symbol" aria-hidden="true">
         <svg viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="10" stroke="currentColor" stroke-width="1.9"/><ellipse cx="18" cy="18" rx="18" ry="5.7" transform="rotate(-36 18 18)" stroke="currentColor" stroke-width="1.7"/><circle cx="26.7" cy="12" r="3.3" fill="currentColor"/></svg>
-      </div><div><strong>AstroGraph</strong><span>卫星故障诊断</span></div></div>
+      </div><div><strong>AstroGraph</strong><span>卫星故障诊断智能体</span></div></div>
+      <div class="space-switch" hidden>
+        <button type="button" id="space-toggle" aria-haspopup="dialog" aria-label="切换项目">
+          <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></svg>
+          <span id="space-label">全部任务</span><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </button>
+        <button id="space-new" type="button" aria-label="新建项目" title="新建项目">＋</button>
+      </div>
       <nav class="nav" id="nav">
-        <div class="nav-caption">诊断工作台</div>
-        <button class="nav-link active" data-route="command" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5h7v6H3zM14 5h7v10h-7zM3 15h7v5H3zM14 19h7"/></svg>事件中心</button>
+        <div class="nav-caption">智能体空间</div>
+        <button class="nav-link active" data-route="command" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5h7v6H3zM14 5h7v10h-7zM3 15h7v5H3zM14 19h7"/></svg>项目概览</button>
+        <button class="nav-link" data-route="plan" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><circle cx="6" cy="5" r="2.5"/><path d="M6 8v8m5-11h10M11 12h10m-10 7h6"/><circle cx="6" cy="19" r="2.5"/></svg>任务进程</button>
+        <button class="nav-link" data-route="canvas" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M4 3h16v18H4zM4 9h16m-6 0v12M7 13h4m-4 4h3"/></svg>成果工作区</button>
+        <div class="nav-caption">诊断与分析</div>
         <button class="nav-link" data-route="upload" type="button" data-min-role="operator"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M12 5v14M5 12h14"/></svg>新建分析</button>
         <button class="nav-link" data-route="workbench" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M3 5v14h18M5 12h3l2-5 4 10 2-5h5"/></svg>事件研判</button>
         <button class="nav-link" data-route="report" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="line-icon"><path d="M14 3H5v18h14V8l-5-5ZM14 3v5h5M9 12h6m-6 4h5"/></svg>决策报告</button>
@@ -41,7 +55,7 @@
     <button type="button" class="nav-shade" aria-label="收起导航" hidden></button>
     <div class="main-area">
       <header class="topbar">
-        <div class="top-left"><button id="mobile-nav" class="icon-btn mobile-nav" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">☰</button><span id="page-label">事件中心</span>
+        <div class="top-left"><button id="mobile-nav" class="icon-btn mobile-nav" type="button" aria-label="展开导航" aria-controls="sidebar" aria-expanded="false">☰</button><span id="page-label">项目概览</span>
           <div class="mode-switch" role="group" aria-label="诊断模式">
             <button data-mode="chat" type="button" aria-pressed="false">聊天模式</button>
             <button data-mode="work" type="button" aria-pressed="false" data-min-role="operator">工作模式</button>
@@ -55,31 +69,45 @@
         </div>
       </header>
       <div class="content">
-        <section class="screen active" id="screen-command" aria-label="任务指挥台">
-          <div class="screen-head"><div><div class="kicker">任务与证据</div><h1>事件中心</h1></div><div class="head-actions"><button class="btn" type="button" id="command-refresh">刷新队列</button><button class="btn primary" type="button" id="command-create" data-min-role="operator">＋ 新建分析</button></div></div>
+        <button id="running-task" type="button" hidden>分析进行中 · 查看任务进程 →</button>
+        <section class="screen" id="screen-plan" aria-label="任务进程"><div id="plan-host"></div></section>
+        <section class="screen" id="screen-canvas" aria-label="成果工作区"><div id="canvas-host"></div></section>
+        <section class="screen active" id="screen-command" aria-label="项目概览">
+          <div class="screen-head space-head">
+            <h1 id="space-heading">卫星故障诊断智能体空间</h1>
+            <div class="head-actions">
+              <button class="btn" type="button" id="space-manage" hidden>管理项目</button>
+              <button class="btn" type="button" id="command-refresh">刷新队列</button>
+              <button class="btn primary" type="button" id="command-create" data-min-role="operator">＋ 新建分析</button>
+            </div>
+          </div>
+          <section class="space-hero" aria-label="制定研判计划">
+            <div class="space-focus">
+              <h2>这次要核查什么异常？</h2>
+              <form id="goal-form">
+                <label class="sr-only" for="space-goal">研判目标</label>
+                <input id="space-goal" type="text" maxlength="700" required autocomplete="off" placeholder="描述异常现象，或输入想解决的问题…" />
+                <button type="submit">生成计划 <span aria-hidden="true">↗</span></button>
+              </form>
+              <div class="goal-examples" aria-label="填入示例问题">
+                <button type="button" data-goal="反作用轮电流和温度同时升高，如何核查？">反作用轮异常</button>
+                <button type="button" data-goal="核对报告中的日志证据，哪些判断仍需补证？">核对报告证据</button>
+                <button type="button" data-goal="对比两份报告的候选原因与证据缺口">对比两份报告</button>
+              </div>
+              <small>本地规则生成步骤，选择后再执行。</small>
+            </div>
+          </section>
           <section class="panel command-first-run" id="command-first-run" hidden aria-label="开始首个研判任务">
             <div class="first-run-header">
-              <div><h2>开始第一项故障研判</h2><p>将诊断结果与运行日志、参考资料对照，逐条核实候选原因及其依据。</p></div>
-              <svg aria-hidden="true" class="orbit-art" viewBox="0 0 304 128" fill="none" stroke="currentColor">
-                <g stroke-width="1"><circle cx="163" cy="60" r="55" opacity=".14"/><circle cx="163" cy="60" r="43" opacity=".23" stroke-dasharray="2 6"/>
-                <ellipse cx="158" cy="65" rx="131" ry="35" transform="rotate(-15 158 65)" opacity=".38"/>
-                <path d="M51 58h9m-4-4v9m187-43h10m-5-5v10m-10 78h7m-3-3v7" opacity=".6"/>
-                <circle cx="61" cy="111" r="4" fill="currentColor"/><circle cx="270" cy="20" r="2.5" fill="currentColor"/></g>
-                <g transform="translate(160 62) rotate(23)" stroke-linejoin="round" stroke-width="2">
-                  <path d="M-26 0h52m-26-22v-7M0 17v10"/><rect x="-16" y="-19" width="32" height="38" rx="5" fill="var(--panel)"/>
-                  <path d="M-65-12h40v24h-40zM25-12h40v24H25z" fill="currentColor" fill-opacity=".14"/>
-                  <path d="M-65 0h40m-27-12v24m14-24v24M25 0h40M38-12v24m14-24v24" stroke-width="1.4"/>
-                  <circle r="7"/><path d="M-13 36a15 15 0 0 1 26 0z" fill="var(--panel)"/><path d="M-5 44q5 4 10 0m-14 5q9 7 18 0" opacity=".6"/>
-                </g>
-              </svg>
+              <div><h2>开始第一项故障研判</h2><p>从诊断结果和运行日志开始，也可使用内置案例体验完整流程。</p></div>
             </div>
             <ol class="first-run-steps">
               <li><b>1</b><div><strong>导入材料</strong><small>描述现象，按来源添加文件</small></div></li>
               <li><b>2</b><div><strong>自动预检</strong><small>核对材料与处理引擎</small></div></li>
               <li><b>3</b><div><strong>查看报告</strong><small>追问原因，定位证据原文</small></div></li>
-              <li><b>4</b><div><strong>专家复核</strong><small>记录独立核验意见</small></div></li>
+              <li><b>4</b><div><strong>整理成果</strong><small>对照报告，记录研判笔记</small></div></li>
             </ol>
-            <div class="first-run-actions"><button type="button" id="command-first-create" data-min-role="operator" class="btn primary">新建分析 →</button><button type="button" id="command-first-demo" data-min-role="operator" class="btn">选择演示案例</button><span id="command-first-viewer" data-min-role="viewer">暂无可查看的任务</span></div>
+            <div class="first-run-actions"><button type="button" id="command-first-create" data-min-role="operator" class="btn primary">新建分析 →</button><button type="button" id="command-first-demo" data-min-role="operator" class="btn">选择演示案例</button><button class="btn" type="button" id="space-link" hidden>关联已有任务</button><span id="command-first-viewer" data-min-role="viewer">暂无可查看的任务</span></div>
           </section>
           <div class="command-metrics" id="command-metrics" aria-label="任务状态汇总">
             <div class="metric"><span>待处理</span><strong id="metric-attention">—</strong></div>
@@ -307,6 +335,14 @@
       </div>
     </div>
   </div>
+  <dialog class="modal space-modal" id="space-modal" aria-labelledby="space-title">
+    <header><h2 id="space-title">切换项目</h2><button id="space-close" type="button" aria-label="关闭项目窗口" class="icon-btn">×</button></header>
+    <div id="space-body"></div><div role="alert" id="space-error"></div>
+  </dialog>
+  <dialog class="modal space-modal" id="guide-modal" aria-labelledby="guide-title">
+    <header><h2 id="guide-title">研判计划</h2><button id="guide-close" type="button" aria-label="关闭研判计划" class="icon-btn">×</button></header>
+    <div id="guide-host"></div>
+  </dialog>
   <dialog id="chat-preview" class="modal" aria-labelledby="preview-title">
     <header><h2 id="preview-title">核对发给模型的内容</h2></header>
     <p id="preview-engine"></p>
@@ -335,6 +371,6 @@
   </dialog>
   <dialog class="modal" id="demo-modal"><h2>载入演示案例</h2><div id="demo-list"></div><form method="dialog"><button class="btn">关闭</button></form></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-evidence"></script>
+  <script type="module" src="/platform/mission/assets/mission_console.js?v=20261212-space"></script>
 </body>
 </html>
